@@ -1,5 +1,5 @@
 {
-  "name": "mani-stampa",
+  "name": "handscamera",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,13 +11,9 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
-    "@radix-ui/react-slot": "^1.5.4",
     "@tailwindcss/vite": "^4.3.5",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {

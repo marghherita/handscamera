@@ -16,7 +16,6 @@ const MODELLO =
 const POLSO = 0
 const POLLICE = 4
 const INDICE = 8
-const MEDIO = 12
 const NOCCA_MEDIO = 9
 
 export async function caricaMani(): Promise<HandLandmarker> {
@@ -59,18 +58,15 @@ export function pizzico(mano: Punto[]): number {
   return distanza(mano[POLLICE], mano[INDICE]) / distanza(mano[POLSO], mano[NOCCA_MEDIO])
 }
 
-/** Come pizzico(), ma tra pollice e medio: è il gesto dello scatto. */
-export function pizzicoMedio(mano: Punto[]): number {
-  return distanza(mano[POLLICE], mano[MEDIO]) / distanza(mano[POLSO], mano[NOCCA_MEDIO])
-}
-
 /**
- * Quale dito sta toccando il pollice? Quando il pollice tocca il medio anche
- * l'indice è lì vicino, quindi vince il dito più vicino al pollice.
+ * MediaPipe dice se una mano è "Left" o "Right", ma ragiona come se l'immagine
+ * fosse già specchiata. Noi gli passiamo il video non specchiato, quindi le
+ * etichette arrivano al contrario: la tua destra viene chiamata "Left".
+ * Se nella pratica destra e sinistra risultano scambiate, metti false qui.
  */
-export function tocco(mano: Punto[]): 'indice' | 'medio' | null {
-  const i = pizzico(mano)
-  const m = pizzicoMedio(mano)
-  if (Math.min(i, m) > 0.25) return null
-  return m < i ? 'medio' : 'indice'
+const ETICHETTE_SCAMBIATE = true
+
+export function qualeMano(etichetta: string | undefined): 'destra' | 'sinistra' {
+  const sinistra = etichetta === 'Left'
+  return sinistra !== ETICHETTE_SCAMBIATE ? 'sinistra' : 'destra'
 }

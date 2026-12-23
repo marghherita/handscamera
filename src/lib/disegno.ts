@@ -1,10 +1,10 @@
 // Il "pittore": prende il video della webcam e la cornice, e li passa allo
 // shader che disegna il risultato sul canvas.
 
-import { EFFETTI } from './effetti'
 import { CARATTERI, creaStrisciaGlifi } from './glifi'
 import type { Cornice } from './mani'
 import { FRAMMENTO, VERTICE } from './shader'
+import { CELLA } from './varianti'
 
 function compila(gl: WebGL2RenderingContext, tipo: number, codice: string): WebGLShader {
   const shader = gl.createShader(tipo)!
@@ -81,7 +81,6 @@ export class Pittore {
 
     gl.uniform1i(this.u('u_video'), 0)
     gl.uniform1i(this.u('u_glifi'), 1)
-    gl.uniform1i(this.u('u_sopra'), 2)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     gl.uniform1f(this.u('u_numGlifi'), CARATTERI.length)
   }
@@ -93,69 +92,6 @@ export class Pittore {
 
   /** Primo passo di ogni fotogramma: carica l'immagine della webcam e la disegna a tutto schermo. */
   sfondo(video: HTMLVideoElement) {
-    this.prepara(video)
-    const gl = this.gl
-    gl.disable(gl.BLEND)
-    gl.uniform1i(this.u('u_foglio'), 0)
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-  }
-
-  /**
-   * Disegna un foglio stampato sopra a quello che c'è già.
-   * cornice: i 4 angoli in pixel CSS
-   * apertura: da 0 (invisibile) a 1 (pieno)
-   * sopra: la grafica del poster, se c'è
-   */
-  foglio(cornice: Cornice, effetto: number, apertura: number, sopra: WebGLTexture | null = null) {
-    if (apertura <= 0.001) return
-    const gl = this.gl
-    gl.enable(gl.BLEND)
-    this.passata(cornice, effetto, apertura, sopra, false)
-  }
-
-  /** Trasforma un canvas 2D (la grafica di un poster) in una texture per lo shader. */
-  creaSopra(grafica: HTMLCanvasElement): WebGLTexture {
-    const gl = this.gl
-    gl.activeTexture(gl.TEXTURE2)
-    const texture = creaTexture(gl)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, grafica)
-    return texture
-  }
-
-  togliSopra(texture: WebGLTexture) {
-    this.gl.deleteTexture(texture)
-  }
-
-  /**
-   * Scatta una foto: ridisegna SOLO il contenuto della cornice, raddrizzato a
-   * rettangolo, e lo copia su un canvas a parte. Se la cornice non c'è,
-   * stampa tutta l'inquadratura.
-   */
-  scatta(video: HTMLVideoElement, cornice: Cornice | null, effetto: number): HTMLCanvasElement {
-    const c = this.canvas
-    const tutta: Cornice = [
-      { x: 0, y: 0 },
-      { x: c.clientWidth, y: 0 },
-      { x: c.clientWidth, y: c.clientHeight },
-      { x: 0, y: c.clientHeight },
-    ]
-    this.prepara(video)
-    this.gl.disable(this.gl.BLEND)
-    const [larghezza, altezza] = this.passata(cornice ?? tutta, effetto, 1, null, true)
-    const proporzione = Math.min(1.8, Math.max(0.6, larghezza / altezza))
-    const foto = document.createElement('canvas')
-    foto.width = 640
-    foto.height = Math.round(640 / proporzione)
-    foto.getContext('2d')!.drawImage(c, 0, 0, foto.width, foto.height)
-    return foto
-  }
-
-  private densita = 1
-  private l = 0
-  private a = 0
-
-  /** Cose da fare una volta per fotogramma: misura del canvas e immagine della webcam. */
-  private prepara(video: HTMLVideoElement) {
     const gl = this.gl
     const canvas = this.canvas
     const densita = Math.min(window.devicePixelRatio || 1, 2)
@@ -166,8 +102,6 @@ export class Pittore {
       canvas.height = a
     }
     this.densita = densita
-    this.l = l
-    this.a = a
     gl.viewport(0, 0, l, a)
 
     gl.activeTexture(gl.TEXTURE0)
@@ -179,52 +113,45 @@ export class Pittore {
     gl.uniform2f(this.u('u_videoDim'), q.larghezza * densita, q.altezza * densita)
     gl.uniform2f(this.u('u_videoPos'), q.x * densita, q.y * densita)
     gl.uniform1f(this.u('u_tratto'), 1.5 * densita)
+
+    gl.disable(gl.BLEND)
+    gl.uniform1i(this.u('u_cornice'), 0)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
-  /** Disegna un foglio. Restituisce larghezza e altezza della cornice in pixel. */
-  private passata(
-    cornice: Cornice,
-    effetto: number,
-    apertura: number,
-    sopra: WebGLTexture | null,
-    piatto: boolean,
-  ): [number, number] {
+  /**
+   * Secondo passo: disegna la cornice con le lettere sopra alla webcam.
+   * cornice: i 4 angoli in pixel CSS
+   * apertura: da 0 (invisibile) a 1 (piena)
+   * sfondo, colore: quale variante (vedi varianti.ts)
+   */
+  cornice(cornice: Cornice, apertura: number, sfondo: number, colore: number) {
+    if (apertura <= 0.001) return
     const gl = this.gl
-    const { densita, l, a } = this
+    const densita = this.densita
     const [A, B, C, D] = cornice
     const lato = (p: { x: number; y: number }, r: { x: number; y: number }) =>
       Math.hypot(p.x - r.x, p.y - r.y) * densita
     const larghezza = (lato(A, B) + lato(D, C)) / 2
     const altezza = (lato(A, D) + lato(B, C)) / 2
-    const [cellaL, cellaA] = EFFETTI[effetto].cella
-    const colonne = Math.max(1, larghezza / (cellaL * densita))
-    const righe = Math.max(1, altezza / (cellaA * densita))
 
-    gl.uniform1i(this.u('u_foglio'), 1)
-    gl.uniform1i(this.u('u_effetto'), effetto)
-    gl.uniform1i(this.u('u_piatto'), piatto ? 1 : 0)
+    gl.enable(gl.BLEND)
+    gl.uniform1i(this.u('u_cornice'), 1)
+    gl.uniform1i(this.u('u_sfondo'), sfondo)
+    gl.uniform1i(this.u('u_colore'), colore)
     gl.uniform2f(this.u('u_a'), A.x * densita, A.y * densita)
     gl.uniform2f(this.u('u_b'), B.x * densita, B.y * densita)
     gl.uniform2f(this.u('u_c'), C.x * densita, C.y * densita)
     gl.uniform2f(this.u('u_d'), D.x * densita, D.y * densita)
-    gl.uniform2f(this.u('u_griglia'), colonne, righe)
-    if (piatto) {
-      // nello scatto la cornice è grande quanto tutto il canvas
-      gl.uniform2f(this.u('u_lati'), l, a)
-      gl.uniform1f(this.u('u_cella'), Math.min(l / colonne, a / righe))
-    } else {
-      gl.uniform2f(this.u('u_lati'), larghezza, altezza)
-      gl.uniform1f(this.u('u_cella'), Math.min(cellaL, cellaA) * densita)
-    }
+    gl.uniform2f(this.u('u_lati'), larghezza, altezza)
+    gl.uniform2f(
+      this.u('u_griglia'),
+      Math.max(1, larghezza / (CELLA[0] * densita)),
+      Math.max(1, altezza / (CELLA[1] * densita)),
+    )
     gl.uniform1f(this.u('u_apertura'), apertura)
-
-    gl.uniform1i(this.u('u_haSopra'), sopra ? 1 : 0)
-    if (sopra) {
-      gl.activeTexture(gl.TEXTURE2)
-      gl.bindTexture(gl.TEXTURE_2D, sopra)
-    }
-
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    return [larghezza, altezza]
   }
+
+  private densita = 1
 }
