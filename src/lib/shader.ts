@@ -25,7 +25,8 @@ uniform int u_cornice;       // 0 = disegna solo la webcam, 1 = disegna la corni
 uniform int u_sfondo;        // 0 nero, 1 video scurito
 uniform int u_colore;        // 0 bianche, 1 verdi, 2 colore del video
 uniform float u_sciolto;     // 0 = cornice intera, 1 = del tutto sciolta
-uniform int u_tipo;          // 0 colata, 1 cera, 2 caduta
+uniform int u_tipo;          // 0 colata, 1 cera, 2 caduta, 3 pozza
+uniform float u_tempo;       // secondi passati: serve a far ondeggiare il liquido
 uniform float u_estesa;      // di quante volte la cornice va allungata in basso per arrivare in fondo allo schermo
 
 out vec4 colore;
@@ -59,6 +60,11 @@ float onda(float x) {
   float f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
   return mix(caso(i), caso(i + 1.0), f);
+}
+
+// due onde sovrapposte, una larga e una stretta: un profilo morbido e irregolare
+float profiloLiquido(float x) {
+  return onda(x) * 0.65 + onda(x * 2.3 + 7.0) * 0.35;
 }
 
 float croce(vec2 a, vec2 b) {
@@ -122,18 +128,24 @@ void main() {
   float righe = u_griglia.y;
 
   if (t > 0.0) {
+    // In tutti i modi l'idea è la stessa: per ogni pixel si calcola da quale
+    // punto della cornice "arriva" quello che c'è lì. Se quel calcolo è morbido
+    // e continuo, le lettere non restano in griglia: si stirano e si piegano.
     if (u_tipo == 0) {
-      // COLATA: ogni colonna di lettere scivola giù con la sua velocità.
-      // Il riquadro resta fermo, le lettere gocciolano oltre il bordo.
-      float profilo = mix(onda(colonna * 0.13), caso(colonna), 0.35);
-      float giu = t * t * (0.06 + (u_estesa - 0.4) * profilo);
-      origine.y = uv.y - giu;
+      // COLATA: l'immagine cola come vernice densa. Ogni zona scende di una
+      // quantità diversa (profilo morbido), e chi sta più in basso scende di
+      // più: così le lettere si allungano. Il liquido esce dal bordo in lingue.
+      float profilo = profiloLiquido(uv.x * 3.0 + u_tempo * 0.03);
+      float scende = t * (0.05 + (u_estesa - 0.45) * profilo);
+      // in avanti:  y = y0 + scende * (0.3 + 0.7 * y0)   →   qui lo si risolve per y0
+      origine.y = (uv.y - 0.3 * scende) / (1.0 + 0.7 * scende);
+      origine.x = uv.x + t * 0.012 * sin(uv.y * 9.0 + u_tempo * 1.4 + profilo * 6.0);
       vuoto = origine.y < 0.0 || origine.y > 1.0;
     } else if (u_tipo == 1) {
       // CERA: tutta la sagoma si affloscia. Il bordo basso si allunga in
       // gocce e le lettere si stirano con lui. Chi sta in basso si allunga di più.
-      float goccia = onda(uv.x * 5.0 + 3.0);
-      float allunga = t * t * (3.0 - 2.0 * t) * (0.1 + (u_estesa - 0.7) * goccia * goccia * goccia);
+      float goccia = profiloLiquido(uv.x * 4.0 + 3.0 + u_tempo * 0.02);
+      float allunga = t * (0.1 + (u_estesa - 0.7) * pow(goccia, 2.5));
       // cerchiamo y0 tale che  y0 + allunga * y0^3 = y  (qualche passo di Newton)
       float y0 = min(uv.y, 1.0);
       for (int i = 0; i < 6; i++) {
@@ -141,29 +153,50 @@ void main() {
       }
       if (y0 > 1.0) discard;
       origine.y = y0;
+      origine.x = uv.x + t * 0.015 * y0 * sin(y0 * 7.0 + u_tempo * 1.1 + goccia * 5.0);
       dentro = true;
-    } else {
-      // CADUTA: ogni lettera si stacca per conto suo (prima quelle in basso)
-      // e cade fino in fondo allo schermo. Per sapere quale lettera è arrivata
-      // su questo pixel si provano, una a una, quelle della stessa colonna.
+    } else if (u_tipo == 2) {
+      // CADUTA: le lettere si staccano a ondate (prima quelle in basso), come
+      // gocce, e cadono fino in fondo allo schermo. Mentre cadono si allungano.
+      // Per sapere quale lettera è arrivata su questo pixel si provano, una a
+      // una, quelle della stessa colonna.
       float qui = uv.y * righe;                     // altezza di questo pixel, in righe
       float fondo = (u_estesa - 1.0) * righe;       // quanta strada c'è fino al pavimento
       float spinta = fondo / (0.25 * 0.25);         // gravità: 1/4 del tempo per arrivare giù
       vuoto = true;
       float r = min(floor(qui), righe - 1.0);
       for (int i = 0; i < 400; i++) {
-        if (r < 0.0 || r + fondo + 1.0 <= qui) break;
-        float parte = (1.0 - r / righe) * 0.45 + caso2(vec2(colonna, r)) * 0.3;
+        if (r < 0.0 || r + fondo + 3.5 <= qui) break;
+        float parte = (1.0 - r / righe) * 0.4
+          + onda(colonna * 0.21 + onda(r * 0.17) * 3.0) * 0.2
+          + caso2(vec2(colonna, r)) * 0.12;
         float dt = max(0.0, t - parte);
         float caduta = min(dt * dt * spinta, fondo);
-        if (r + caduta <= qui && qui < r + caduta + 1.0) {
-          origine.y = (qui - caduta) / righe;
+        // più va veloce più si allunga; quando tocca terra torna normale
+        float lunga = caduta < fondo ? 1.0 + min(2.5, dt * spinta * 0.04) : 1.0;
+        if (r + caduta <= qui && qui < r + caduta + lunga) {
+          origine.y = (r + (qui - r - caduta) / lunga) / righe;
+          origine.x = uv.x + 0.004 * sin(caduta * 0.6 + colonna) * step(0.001, dt);
           vuoto = false;
           break;
         }
         r -= 1.0;
       }
+    } else {
+      // POZZA: si scioglie solo dentro al riquadro. Il liquido scende e si
+      // raccoglie sul fondo, schiacciandosi; sopra resta il vuoto nero.
+      float profilo = profiloLiquido(uv.x * 3.5 + 11.0);
+      float pozza = 0.1 + 0.07 * profiloLiquido(uv.x * 2.0 + u_tempo * 0.15);   // altezza finale
+      float avanza = clamp(t * (1.0 + 0.8 * profilo), 0.0, 1.0);
+      avanza = avanza * avanza * (3.0 - 2.0 * avanza);
+      // il pelo del liquido: scende da 0 fino a lasciare solo la pozza, e ondeggia
+      float pelo = (1.0 - pozza) * avanza + t * 0.006 * sin(uv.x * 38.0 + u_tempo * 2.2);
+      vuoto = uv.y < pelo;
+      // tutto quello che c'era nella colonna ora sta schiacciato tra il pelo e il fondo
+      origine.y = clamp((uv.y - pelo) / (1.0 - pelo), 0.0, 1.0);
+      origine.x = uv.x + t * 0.014 * sin(uv.y * 14.0 + u_tempo * 1.6 + profilo * 6.0);
     }
+    origine.x = clamp(origine.x, 0.0, 0.9999);
   }
 
   // La cornice è divisa in celle. Ogni cella guarda il colore della webcam
@@ -194,6 +227,8 @@ void main() {
 
   // cosa c'è dietro alle lettere: nero, oppure la webcam scurita
   vec3 fondo = u_sfondo == 1 ? webcam(p) * 0.22 : vec3(0.02);
+  // nella pozza, quello che il liquido lascia scoperto diventa nero pieno
+  if (u_tipo == 3) fondo = mix(fondo, vec3(0.0), smoothstep(0.0, 0.25, t));
   vec3 col = mix(fondo, tinta, lettera);
 
   // il contorno sottile, dello stesso colore delle lettere

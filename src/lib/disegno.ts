@@ -125,6 +125,7 @@ export class Pittore {
    * apertura: da 0 (invisibile) a 1 (piena)
    * sfondo, colore: quale variante (vedi varianti.ts)
    * sciolto: da 0 (intera) a 1 (del tutto sciolta); tipo: quale melting
+   * tempo: secondi passati, per far ondeggiare il liquido
    */
   cornice(
     cornice: Cornice,
@@ -133,6 +134,7 @@ export class Pittore {
     colore: number,
     sciolto = 0,
     tipo = 0,
+    tempo = 0,
   ) {
     if (apertura <= 0.001) return
     const gl = this.gl
@@ -162,7 +164,8 @@ export class Pittore {
     // Quando si scioglie, la zona di disegno si allunga fino in fondo allo
     // schermo: "estesa" dice di quante volte va allungata la cornice.
     let estesa = 1
-    if (sciolto > 0) {
+    // (la pozza non esce mai dal riquadro, quindi non serve)
+    if (sciolto > 0 && tipo !== 3) {
       const fondo = this.canvas.clientHeight
       const lungo = (su: { y: number }, giu: { y: number }) =>
         giu.y - su.y > 20 ? (fondo - su.y) / (giu.y - su.y) : 1
@@ -171,6 +174,7 @@ export class Pittore {
     gl.uniform1f(this.u('u_estesa'), estesa)
     gl.uniform1f(this.u('u_sciolto'), sciolto)
     gl.uniform1i(this.u('u_tipo'), tipo)
+    gl.uniform1f(this.u('u_tempo'), tempo)
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }

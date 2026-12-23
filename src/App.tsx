@@ -51,7 +51,7 @@ export default function App() {
   }
 
   // Tastiera, per provare senza gesti: S = sfondo dopo, C = colore dopo,
-  // M = sciogli / ricomponi, 1 2 3 = sciogli in quel modo preciso
+  // M = sciogli / ricomponi, 1 2 3 4 = sciogli in quel modo preciso
   useEffect(() => {
     const tasto = (e: KeyboardEvent) => {
       if (e.key === 's' || e.key === 'S') prossimoSfondo()
@@ -174,9 +174,19 @@ export default function App() {
       //    Lo scioglimento avanza da solo fino in fondo e lì resta; quando
       //    viene annullato torna a zero in fretta.
       if (scioltoDa.current !== null) sciolto = Math.min(1, (ora - scioltoDa.current) / DURATA_MELTING)
-      else sciolto = sciolto < 0.01 ? 0 : sciolto * 0.8
+      else sciolto = sciolto < 0.005 ? 0 : sciolto * 0.9
+      // parte piano, accelera, rallenta alla fine
+      const morbido = sciolto * sciolto * sciolto * (sciolto * (sciolto * 6 - 15) + 10)
       if (liscia) {
-        pittore.cornice(liscia, apertura, sfondoOra.current, coloreOra.current, sciolto, Math.max(0, tipoOra.current))
+        pittore.cornice(
+          liscia,
+          apertura,
+          sfondoOra.current,
+          coloreOra.current,
+          morbido,
+          Math.max(0, tipoOra.current),
+          ora / 1000,
+        )
       }
 
       // lo scheletro delle mani, sopra a tutto
