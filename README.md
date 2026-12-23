@@ -1,69 +1,80 @@
 # handscamera
 
-Un gioco con la webcam: tieni le mani a cornice e quello che c'è in mezzo
-viene ridisegnato con caratteri ASCII.
+A webcam toy: hold your hands like a frame and whatever is in between is
+redrawn with ASCII characters. Then melt it.
 
-## Come si avvia
+## Run it
 
 ```
 npm install
 npm run dev
 ```
 
-Poi apri l'indirizzo che compare (di solito http://localhost:5173). La pagina
-chiede subito il permesso per la webcam. La prima volta serve internet: il
-riconoscimento delle mani viene scaricato dalla rete.
+Open the address it prints (usually http://localhost:5173). The page asks for
+webcam permission straight away. The first run needs internet: the hand
+tracking model is downloaded from the network.
 
-## Come si usa
+## Controls
 
-- **Cornice**: avvicina le due mani. Le punte di pollici e indici sono i
-  quattro angoli.
-- **Mano sinistra**, tocco veloce pollice + indice: cambia il colore delle
-  lettere (bianche, verdi, colore del video). Finiti i tre colori cambia anche
-  lo sfondo dentro la cornice (nero, video scurito) e ricomincia.
-- **Mano destra**, tocco veloce pollice + indice: fa partire il melting. Va
-  avanti da solo per circa 5 secondi e poi resta sciolto. Un altro tocco con
-  la destra rimette tutto a posto; quello dopo scioglie in un altro modo.
-- **Tastiera**: C cambia colore, S cambia sfondo, M scioglie o ricompone,
-  1 2 3 4 fanno partire direttamente un tipo di melting.
+- **Frame**: bring both hands together. The tips of your thumbs and index
+  fingers are the four corners.
+- **Left hand**, quick thumb + index tap: changes the letter color (white,
+  green, video color). After the last color the background inside the frame
+  changes too (black, dimmed video) and the cycle restarts.
+- **Right hand**, quick thumb + index tap: starts a melt. It runs on its own
+  for about 5 seconds and then stays melted. Another right-hand tap restores
+  the frame; the one after that melts it a different way.
+- **Keyboard**: C next color, B next background, M melt or restore,
+  1 2 3 4 start a specific melt.
 
-Il cambio avviene quando riapri le dita.
+A tap fires when you open your fingers again.
 
-## I quattro melting
+The tracking skeleton is drawn on your hands: 21 points per hand joined by
+white lines.
 
-In tutti le lettere non restano in griglia: si stirano, si piegano e
-ondeggiano come un liquido. Il movimento parte piano, accelera e rallenta.
+## The four melts
 
-1. **Colata** — l'immagine cola come vernice densa ed esce dal bordo in lingue.
-2. **Cera** — tutta la sagoma si affloscia: il bordo basso si allunga in gocce.
-3. **Caduta** — le lettere si staccano a ondate, si allungano mentre cadono e
-   arrivano in fondo allo schermo, dove l'immagine si ricompone.
-4. **Pozza** — si scioglie solo dentro al riquadro: il liquido si raccoglie
-   sul fondo, schiacciato, e sopra resta il vuoto nero.
+In all of them the letters leave the grid: they stretch, bend and wobble like
+a liquid. The motion starts slowly, speeds up and eases out.
 
-Sulle mani si vede lo scheletro del tracciamento: i 21 punti di ogni mano
-uniti da linee bianche.
+1. **Drip** — the image runs like thick paint and leaves the border in tongues.
+2. **Wax** — the whole silhouette sags; the bottom border stretches into drops.
+3. **Fall** — letters come loose in waves, stretch as they fall and land at the
+   bottom of the screen, where the image reassembles.
+4. **Puddle** — it melts only inside the frame: the liquid gathers at the
+   bottom, squashed, and a black void is left above it.
 
-## Come funziona
+## How it works
 
-1. **La webcam** — il browser dà un video (`src/App.tsx`).
-2. **Le mani** — MediaPipe guarda ogni fotogramma e restituisce 21 punti per
-   mano, più l'etichetta destra/sinistra (`src/lib/mani.ts`).
-3. **La cornice** — punta del pollice e punta dell'indice di ogni mano sono i
-   quattro angoli, ammorbiditi tra un fotogramma e l'altro per non tremare.
-4. **Le lettere** — uno shader, cioè un programmino che gira sulla scheda
-   video, divide la cornice in celle; per ogni cella guarda quanto è luminosa
-   la webcam in quel punto e stampa un carattere più o meno "pieno"
-   (`src/lib/shader.ts`).
+1. **Webcam** — the browser provides a video stream (`src/App.tsx`).
+2. **Hands** — MediaPipe looks at every video frame and returns 21 landmarks
+   per hand, plus a left/right label (`src/lib/hands.ts`).
+3. **Frame** — the thumb tip and index tip of each hand are the four corners,
+   smoothed between video frames so they do not jitter.
+4. **Letters** — a shader, a tiny program running on the graphics card, splits
+   the frame into cells; for each cell it checks how bright the webcam is at
+   that spot and stamps a more or less "full" character (`src/lib/shader.ts`).
 
-## Dove mettere le mani (nel codice)
+## Project layout
 
-| Voglio cambiare…                      | File                  |
-| ------------------------------------- | --------------------- |
-| quanto sono fitte le lettere          | `src/lib/varianti.ts` |
-| i caratteri usati                     | `src/lib/glifi.ts`    |
-| sfondi, colori e i melting            | `src/lib/shader.ts`   |
-| durata del melting                    | `src/lib/varianti.ts` |
-| destra e sinistra scambiate           | `src/lib/mani.ts`     |
-| sensibilità del pizzico (0.25 / 0.4)  | `src/App.tsx`         |
-| aspetto dello scheletro delle mani    | `src/lib/scheletro.ts`|
+| File                  | What it does                                             |
+| --------------------- | -------------------------------------------------------- |
+| `src/App.tsx`         | Webcam, gestures, keyboard and the render loop           |
+| `src/lib/config.ts`   | Every number worth tweaking: density, durations, pinch   |
+| `src/lib/hands.ts`    | MediaPipe loading, frame corners, pinch, left/right      |
+| `src/lib/renderer.ts` | WebGL setup; draws the video, then the ASCII frame       |
+| `src/lib/shader.ts`   | The ASCII effect, backgrounds, colors and the four melts |
+| `src/lib/glyphs.ts`   | The characters used, lightest to heaviest                |
+| `src/lib/skeleton.ts` | The hand skeleton overlay                                |
+
+## Where to change things
+
+| I want to change…              | Where                                         |
+| ------------------------------ | --------------------------------------------- |
+| how dense the letters are      | `CELL_SIZE` in `src/lib/config.ts`            |
+| how long a melt takes          | `MELT_DURATION_MS` in `src/lib/config.ts`     |
+| pinch sensitivity              | `PINCH_CLOSED` / `PINCH_OPEN` in `config.ts`  |
+| the characters used            | `GLYPHS` in `src/lib/glyphs.ts`               |
+| colors, backgrounds, the melts | `src/lib/shader.ts`                           |
+| left and right hands swapped   | `LABELS_ARE_SWAPPED` in `src/lib/hands.ts`    |
+| how the skeleton looks         | constants at the top of `src/lib/skeleton.ts` |

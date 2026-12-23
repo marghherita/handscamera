@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --color-carta: #f5f2ea;
-  --color-nero: #060606;
+  --color-paper: #f5f2ea;
+  --color-ink: #060606;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
 }
 
@@ -14,8 +14,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-nero);
-  color: var(--color-carta);
+  background: var(--color-ink);
+  color: var(--color-paper);
   font-family: var(--font-mono);
   overflow: hidden;
 }

@@ -1,242 +1,248 @@
-// Lo shader è un piccolo programma che gira sulla scheda video e decide il
-// colore di OGNI pixel, 60 volte al secondo.
+// A shader is a tiny program that runs on the graphics card and decides the
+// color of EVERY pixel, 60 times a second.
 
-export const VERTICE = `#version 300 es
-in vec2 a_pos;
+export const VERTEX_SHADER = `#version 300 es
+in vec2 a_position;
 void main() {
-  gl_Position = vec4(a_pos, 0.0, 1.0);
+  gl_Position = vec4(a_position, 0.0, 1.0);
 }`
 
-export const FRAMMENTO = `#version 300 es
+export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
-uniform sampler2D u_video;   // l'immagine della webcam
-uniform sampler2D u_glifi;   // la striscia di caratteri
-uniform vec2 u_schermo;      // grandezza del canvas in pixel
-uniform vec2 u_videoDim;     // grandezza del video sullo schermo
-uniform vec2 u_videoPos;     // dove inizia il video sullo schermo
-uniform vec2 u_a, u_b, u_c, u_d; // angoli della cornice: alto-sx, alto-dx, basso-dx, basso-sx
-uniform vec2 u_griglia;      // quante celle ci stanno nella cornice (colonne, righe)
-uniform vec2 u_lati;         // larghezza e altezza della cornice in pixel
-uniform float u_apertura;    // 0 = cornice spenta, 1 = accesa
-uniform float u_numGlifi;
-uniform float u_tratto;      // spessore del contorno in pixel
-uniform int u_cornice;       // 0 = disegna solo la webcam, 1 = disegna la cornice
-uniform int u_sfondo;        // 0 nero, 1 video scurito
-uniform int u_colore;        // 0 bianche, 1 verdi, 2 colore del video
-uniform float u_sciolto;     // 0 = cornice intera, 1 = del tutto sciolta
-uniform int u_tipo;          // 0 colata, 1 cera, 2 caduta, 3 pozza
-uniform float u_tempo;       // secondi passati: serve a far ondeggiare il liquido
-uniform float u_estesa;      // di quante volte la cornice va allungata in basso per arrivare in fondo allo schermo
+uniform sampler2D u_video;    // the webcam image
+uniform sampler2D u_glyphs;   // the strip of characters
+uniform vec2 u_resolution;    // canvas size in pixels
+uniform vec2 u_videoSize;     // size of the video on screen
+uniform vec2 u_videoOffset;   // where the video starts on screen
+uniform vec2 u_topLeft, u_topRight, u_bottomRight, u_bottomLeft; // frame corners
+uniform vec2 u_grid;          // how many cells fit in the frame (columns, rows)
+uniform vec2 u_frameSize;     // frame width and height in pixels
+uniform float u_opacity;      // 0 = frame hidden, 1 = frame solid
+uniform float u_glyphCount;
+uniform float u_borderWidth;  // outline thickness in pixels
+uniform int u_pass;           // 0 = draw only the webcam, 1 = draw the frame
+uniform int u_background;     // 0 black, 1 dimmed video
+uniform int u_letterColor;    // 0 white, 1 green, 2 video color
+uniform float u_melt;         // 0 = intact, 1 = fully melted
+uniform int u_meltType;       // 0 drip, 1 wax, 2 fall, 3 puddle
+uniform float u_extent;       // how many times the frame is stretched downward to reach the screen bottom
+uniform float u_time;         // seconds elapsed, makes the liquid wobble
 
-out vec4 colore;
+out vec4 outColor;
 
-const vec3 BIANCO = vec3(0.96, 0.95, 0.92);
-const vec3 VERDE = vec3(0.25, 1.0, 0.45);
+const vec3 WHITE = vec3(0.96, 0.95, 0.92);
+const vec3 GREEN = vec3(0.25, 1.0, 0.45);
 
-// Colore della webcam in un punto dello schermo (specchiata, come un selfie).
-vec3 webcam(vec2 p) {
-  vec2 uv = (p - u_videoPos) / u_videoDim;
+const int DRIP = 0;
+const int WAX = 1;
+const int FALL = 2;
+const int PUDDLE = 3;
+
+// Webcam color at a screen position (mirrored, like a selfie).
+vec3 webcam(vec2 pixel) {
+  vec2 uv = (pixel - u_videoOffset) / u_videoSize;
   uv.x = 1.0 - uv.x;
   return texture(u_video, uv).rgb;
 }
 
-// Da posizione dentro la cornice (0..1, 0..1) a pixel dello schermo.
-vec2 daCornice(vec2 uv) {
-  return mix(mix(u_a, u_b, uv.x), mix(u_d, u_c, uv.x), uv.y);
+// From a position inside the frame (0..1, 0..1) to screen pixels.
+vec2 frameToScreen(vec2 uv) {
+  return mix(mix(u_topLeft, u_topRight, uv.x), mix(u_bottomLeft, u_bottomRight, uv.x), uv.y);
 }
 
-// Numeri "a caso" ma sempre uguali per lo stesso ingresso: servono per dare a
-// ogni colonna e a ogni lettera un comportamento suo.
-float caso(float n) {
+// "Random" numbers that are always the same for the same input: they give
+// each column and each letter its own behavior.
+float hash(float n) {
   return fract(sin(n * 127.1) * 43758.5453);
 }
-float caso2(vec2 n) {
+float hash2(vec2 n) {
   return fract(sin(dot(n, vec2(127.1, 311.7))) * 43758.5453);
 }
-// come caso(), ma che cambia dolcemente tra un numero e il successivo
-float onda(float x) {
+// Like hash(), but changing smoothly from one number to the next.
+float smoothNoise(float x) {
   float i = floor(x);
   float f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(caso(i), caso(i + 1.0), f);
+  return mix(hash(i), hash(i + 1.0), f);
+}
+// Two overlapping waves, one wide and one narrow: a soft, irregular profile.
+float liquidProfile(float x) {
+  return smoothNoise(x) * 0.65 + smoothNoise(x * 2.3 + 7.0) * 0.35;
 }
 
-// due onde sovrapposte, una larga e una stretta: un profilo morbido e irregolare
-float profiloLiquido(float x) {
-  return onda(x) * 0.65 + onda(x * 2.3 + 7.0) * 0.35;
-}
-
-float croce(vec2 a, vec2 b) {
+float cross2(vec2 a, vec2 b) {
   return a.x * b.y - a.y * b.x;
 }
 
-vec2 risolvi(float v, vec2 e, vec2 f, vec2 g, vec2 h) {
-  vec2 den = e + g * v;
-  float u = abs(den.x) > abs(den.y) ? (h.x - f.x * v) / den.x : (h.y - f.y * v) / den.y;
+vec2 solveU(float v, vec2 e, vec2 f, vec2 g, vec2 h) {
+  vec2 denominator = e + g * v;
+  float u = abs(denominator.x) > abs(denominator.y)
+    ? (h.x - f.x * v) / denominator.x
+    : (h.y - f.y * v) / denominator.y;
   return vec2(u, v);
 }
 
-// Il contrario: da pixel dello schermo a posizione dentro la cornice.
-// Se il pixel è fuori dalla cornice restituisce un valore fuori da 0..1.
-// (formula nota come "inverse bilinear", di Inigo Quilez)
-vec2 inCornice(vec2 p, vec2 c, vec2 d) {
-  vec2 e = u_b - u_a;
-  vec2 f = d - u_a;
-  vec2 g = u_a - u_b + c - d;
-  vec2 h = p - u_a;
-  float k2 = croce(g, f);
-  float k1 = croce(e, f) + croce(h, g);
-  float k0 = croce(h, e);
+// The reverse of frameToScreen: from screen pixels to a position inside a
+// quad whose top edge is the frame's and whose bottom corners are given.
+// Pixels outside the quad get a value outside 0..1.
+// (Known as "inverse bilinear", by Inigo Quilez.)
+vec2 screenToQuad(vec2 pixel, vec2 bottomRight, vec2 bottomLeft) {
+  vec2 e = u_topRight - u_topLeft;
+  vec2 f = bottomLeft - u_topLeft;
+  vec2 g = u_topLeft - u_topRight + bottomRight - bottomLeft;
+  vec2 h = pixel - u_topLeft;
+  float k2 = cross2(g, f);
+  float k1 = cross2(e, f) + cross2(h, g);
+  float k0 = cross2(h, e);
   if (abs(k2) < 0.001 * abs(k1) + 0.0001) {
-    return risolvi(-k0 / k1, e, f, g, h);
+    return solveU(-k0 / k1, e, f, g, h);
   }
-  float w = k1 * k1 - 4.0 * k0 * k2;
-  if (w < 0.0) return vec2(-1.0);
-  w = sqrt(w);
-  // l'equazione ha due soluzioni: teniamo quella che cade dentro la cornice
-  vec2 uv = risolvi((-k1 - w) / (2.0 * k2), e, f, g, h);
+  float discriminant = k1 * k1 - 4.0 * k0 * k2;
+  if (discriminant < 0.0) return vec2(-1.0);
+  float root = sqrt(discriminant);
+  // The equation has two solutions: keep the one that lands inside the quad.
+  vec2 uv = solveU((-k1 - root) / (2.0 * k2), e, f, g, h);
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    uv = risolvi((-k1 + w) / (2.0 * k2), e, f, g, h);
+    uv = solveU((-k1 + root) / (2.0 * k2), e, f, g, h);
   }
   return uv;
 }
 
 void main() {
-  // pixel dello schermo, con lo zero in alto a sinistra
-  vec2 p = vec2(gl_FragCoord.x, u_schermo.y - gl_FragCoord.y);
+  // Screen pixel, with the origin at the top-left.
+  vec2 pixel = vec2(gl_FragCoord.x, u_resolution.y - gl_FragCoord.y);
 
-  // Primo giro: solo la webcam, a tutto schermo.
-  if (u_cornice == 0) {
-    colore = vec4(webcam(p), 1.0);
+  // First pass: just the webcam, full screen.
+  if (u_pass == 0) {
+    outColor = vec4(webcam(pixel), 1.0);
     return;
   }
 
-  // Secondo giro: la cornice. Per far colare le lettere fuori dal bordo, la
-  // zona in cui si disegna è la cornice allungata verso il basso (u_estesa volte).
-  vec2 dLungo = u_a + (u_d - u_a) * u_estesa;
-  vec2 cLungo = u_b + (u_c - u_b) * u_estesa;
-  vec2 uv = inCornice(p, cLungo, dLungo);
+  // Second pass: the frame. So letters can drip past the border, the draw
+  // area is the frame stretched downward (u_extent times).
+  vec2 longBottomLeft = u_topLeft + (u_bottomLeft - u_topLeft) * u_extent;
+  vec2 longBottomRight = u_topRight + (u_bottomRight - u_topRight) * u_extent;
+  vec2 uv = screenToQuad(pixel, longBottomRight, longBottomLeft);
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
-  uv.y *= u_estesa; // ora y = 1 è il bordo basso della cornice vera, oltre 1 è "sotto"
+  uv.y *= u_extent; // now y = 1 is the real bottom border; beyond 1 is "below"
 
-  float t = u_sciolto;
-  vec2 origine = uv;          // da quale punto della cornice arriva la lettera che sta qui
-  bool vuoto = false;         // qui non c'è nessuna lettera
-  bool dentro = uv.y <= 1.0;  // questo pixel è dentro la sagoma della cornice
-  float colonna = floor(uv.x * u_griglia.x);
-  float righe = u_griglia.y;
+  float melt = u_melt;
+  vec2 source = uv;               // which point of the frame the letter here comes from
+  bool empty = false;             // no letter here
+  bool insideShape = uv.y <= 1.0; // this pixel is inside the frame's silhouette
+  float column = floor(uv.x * u_grid.x);
+  float rows = u_grid.y;
 
-  if (t > 0.0) {
-    // In tutti i modi l'idea è la stessa: per ogni pixel si calcola da quale
-    // punto della cornice "arriva" quello che c'è lì. Se quel calcolo è morbido
-    // e continuo, le lettere non restano in griglia: si stirano e si piegano.
-    if (u_tipo == 0) {
-      // COLATA: l'immagine cola come vernice densa. Ogni zona scende di una
-      // quantità diversa (profilo morbido), e chi sta più in basso scende di
-      // più: così le lettere si allungano. Il liquido esce dal bordo in lingue.
-      float profilo = profiloLiquido(uv.x * 3.0 + u_tempo * 0.03);
-      float scende = t * (0.05 + (u_estesa - 0.45) * profilo);
-      // in avanti:  y = y0 + scende * (0.3 + 0.7 * y0)   →   qui lo si risolve per y0
-      origine.y = (uv.y - 0.3 * scende) / (1.0 + 0.7 * scende);
-      origine.x = uv.x + t * 0.012 * sin(uv.y * 9.0 + u_tempo * 1.4 + profilo * 6.0);
-      vuoto = origine.y < 0.0 || origine.y > 1.0;
-    } else if (u_tipo == 1) {
-      // CERA: tutta la sagoma si affloscia. Il bordo basso si allunga in
-      // gocce e le lettere si stirano con lui. Chi sta in basso si allunga di più.
-      float goccia = profiloLiquido(uv.x * 4.0 + 3.0 + u_tempo * 0.02);
-      float allunga = t * (0.1 + (u_estesa - 0.7) * pow(goccia, 2.5));
-      // cerchiamo y0 tale che  y0 + allunga * y0^3 = y  (qualche passo di Newton)
+  if (melt > 0.0) {
+    // The idea is the same for every melt: for each pixel, work out which
+    // point of the frame "arrives" there. When that mapping is smooth and
+    // continuous, letters leave the grid: they stretch and bend.
+    if (u_meltType == DRIP) {
+      // The image runs like thick paint. Each area sinks by a different
+      // amount (soft profile), and lower parts sink more, so letters stretch.
+      // The liquid leaves the border in tongues.
+      float profile = liquidProfile(uv.x * 3.0 + u_time * 0.03);
+      float sink = melt * (0.05 + (u_extent - 0.45) * profile);
+      // forward:  y = y0 + sink * (0.3 + 0.7 * y0)   →   solved here for y0
+      source.y = (uv.y - 0.3 * sink) / (1.0 + 0.7 * sink);
+      source.x = uv.x + melt * 0.012 * sin(uv.y * 9.0 + u_time * 1.4 + profile * 6.0);
+      empty = source.y < 0.0 || source.y > 1.0;
+    } else if (u_meltType == WAX) {
+      // The whole silhouette sags. The bottom border stretches into drops and
+      // the letters stretch with it. Lower parts stretch more.
+      float drop = liquidProfile(uv.x * 4.0 + 3.0 + u_time * 0.02);
+      float stretch = melt * (0.1 + (u_extent - 0.7) * pow(drop, 2.5));
+      // find y0 such that  y0 + stretch * y0^3 = y  (a few Newton steps)
       float y0 = min(uv.y, 1.0);
       for (int i = 0; i < 6; i++) {
-        y0 -= (y0 + allunga * y0 * y0 * y0 - uv.y) / (1.0 + 3.0 * allunga * y0 * y0);
+        y0 -= (y0 + stretch * y0 * y0 * y0 - uv.y) / (1.0 + 3.0 * stretch * y0 * y0);
       }
       if (y0 > 1.0) discard;
-      origine.y = y0;
-      origine.x = uv.x + t * 0.015 * y0 * sin(y0 * 7.0 + u_tempo * 1.1 + goccia * 5.0);
-      dentro = true;
-    } else if (u_tipo == 2) {
-      // CADUTA: le lettere si staccano a ondate (prima quelle in basso), come
-      // gocce, e cadono fino in fondo allo schermo. Mentre cadono si allungano.
-      // Per sapere quale lettera è arrivata su questo pixel si provano, una a
-      // una, quelle della stessa colonna.
-      float qui = uv.y * righe;                     // altezza di questo pixel, in righe
-      float fondo = (u_estesa - 1.0) * righe;       // quanta strada c'è fino al pavimento
-      float spinta = fondo / (0.25 * 0.25);         // gravità: 1/4 del tempo per arrivare giù
-      vuoto = true;
-      float r = min(floor(qui), righe - 1.0);
+      source.y = y0;
+      source.x = uv.x + melt * 0.015 * y0 * sin(y0 * 7.0 + u_time * 1.1 + drop * 5.0);
+      insideShape = true;
+    } else if (u_meltType == FALL) {
+      // Letters come loose in waves (bottom ones first), like drops, and fall
+      // to the bottom of the screen, stretching as they go. To know which
+      // letter landed on this pixel, try the ones in the same column one by one.
+      float here = uv.y * rows;                        // this pixel's height, in rows
+      float floorDistance = (u_extent - 1.0) * rows;   // how far down the floor is
+      float gravity = floorDistance / (0.25 * 0.25);   // a quarter of the time to land
+      empty = true;
+      float row = min(floor(here), rows - 1.0);
       for (int i = 0; i < 400; i++) {
-        if (r < 0.0 || r + fondo + 3.5 <= qui) break;
-        float parte = (1.0 - r / righe) * 0.4
-          + onda(colonna * 0.21 + onda(r * 0.17) * 3.0) * 0.2
-          + caso2(vec2(colonna, r)) * 0.12;
-        float dt = max(0.0, t - parte);
-        float caduta = min(dt * dt * spinta, fondo);
-        // più va veloce più si allunga; quando tocca terra torna normale
-        float lunga = caduta < fondo ? 1.0 + min(2.5, dt * spinta * 0.04) : 1.0;
-        if (r + caduta <= qui && qui < r + caduta + lunga) {
-          origine.y = (r + (qui - r - caduta) / lunga) / righe;
-          origine.x = uv.x + 0.004 * sin(caduta * 0.6 + colonna) * step(0.001, dt);
-          vuoto = false;
+        if (row < 0.0 || row + floorDistance + 3.5 <= here) break;
+        float releaseTime = (1.0 - row / rows) * 0.4
+          + smoothNoise(column * 0.21 + smoothNoise(row * 0.17) * 3.0) * 0.2
+          + hash2(vec2(column, row)) * 0.12;
+        float elapsed = max(0.0, melt - releaseTime);
+        float fallen = min(elapsed * elapsed * gravity, floorDistance);
+        // the faster it goes the longer it gets; back to normal once it lands
+        float lengthened = fallen < floorDistance ? 1.0 + min(2.5, elapsed * gravity * 0.04) : 1.0;
+        if (row + fallen <= here && here < row + fallen + lengthened) {
+          source.y = (row + (here - row - fallen) / lengthened) / rows;
+          source.x = uv.x + 0.004 * sin(fallen * 0.6 + column) * step(0.001, elapsed);
+          empty = false;
           break;
         }
-        r -= 1.0;
+        row -= 1.0;
       }
     } else {
-      // POZZA: si scioglie solo dentro al riquadro. Il liquido scende e si
-      // raccoglie sul fondo, schiacciandosi; sopra resta il vuoto nero.
-      float profilo = profiloLiquido(uv.x * 3.5 + 11.0);
-      float pozza = 0.1 + 0.07 * profiloLiquido(uv.x * 2.0 + u_tempo * 0.15);   // altezza finale
-      float avanza = clamp(t * (1.0 + 0.8 * profilo), 0.0, 1.0);
-      avanza = avanza * avanza * (3.0 - 2.0 * avanza);
-      // il pelo del liquido: scende da 0 fino a lasciare solo la pozza, e ondeggia
-      float pelo = (1.0 - pozza) * avanza + t * 0.006 * sin(uv.x * 38.0 + u_tempo * 2.2);
-      vuoto = uv.y < pelo;
-      // tutto quello che c'era nella colonna ora sta schiacciato tra il pelo e il fondo
-      origine.y = clamp((uv.y - pelo) / (1.0 - pelo), 0.0, 1.0);
-      origine.x = uv.x + t * 0.014 * sin(uv.y * 14.0 + u_tempo * 1.6 + profilo * 6.0);
+      // PUDDLE: it melts only inside the frame. The liquid sinks and gathers
+      // at the bottom, squashed; above it a black void is left.
+      float profile = liquidProfile(uv.x * 3.5 + 11.0);
+      float puddleHeight = 0.1 + 0.07 * liquidProfile(uv.x * 2.0 + u_time * 0.15);
+      float progress = clamp(melt * (1.0 + 0.8 * profile), 0.0, 1.0);
+      progress = progress * progress * (3.0 - 2.0 * progress);
+      // the liquid surface: sinks from 0 until only the puddle is left, and wobbles
+      float surface = (1.0 - puddleHeight) * progress + melt * 0.006 * sin(uv.x * 38.0 + u_time * 2.2);
+      empty = uv.y < surface;
+      // everything that was in the column is now squashed between surface and bottom
+      source.y = clamp((uv.y - surface) / (1.0 - surface), 0.0, 1.0);
+      source.x = uv.x + melt * 0.014 * sin(uv.y * 14.0 + u_time * 1.6 + profile * 6.0);
     }
-    origine.x = clamp(origine.x, 0.0, 0.9999);
+    source.x = clamp(source.x, 0.0, 0.9999);
   }
 
-  // La cornice è divisa in celle. Ogni cella guarda il colore della webcam
-  // al proprio centro: più è luminoso, più "pieno" è il carattere che stampa.
-  vec2 g = origine * u_griglia;
-  vec2 cella = floor(g);
-  vec2 nellaCella = fract(g);
-  vec3 campione = webcam(daCornice((cella + 0.5) / u_griglia));
-  float luce = smoothstep(0.05, 0.9, dot(campione, vec3(0.299, 0.587, 0.114)));
-  float quale = floor(luce * (u_numGlifi - 0.001));
-  float lettera = vuoto ? 0.0 : texture(u_glifi, vec2((quale + nellaCella.x) / u_numGlifi, nellaCella.y)).r;
+  // The frame is split into cells. Each cell looks at the webcam color at its
+  // center: the brighter it is, the "fuller" the character it stamps.
+  vec2 gridPosition = source * u_grid;
+  vec2 cell = floor(gridPosition);
+  vec2 inCell = fract(gridPosition);
+  vec3 cellColor = webcam(frameToScreen((cell + 0.5) / u_grid));
+  float brightness = smoothstep(0.05, 0.9, dot(cellColor, vec3(0.299, 0.587, 0.114)));
+  float glyphIndex = floor(brightness * (u_glyphCount - 0.001));
+  float ink = empty ? 0.0 : texture(u_glyphs, vec2((glyphIndex + inCell.x) / u_glyphCount, inCell.y)).r;
 
-  // di che colore sono le lettere
-  vec3 tinta = BIANCO;
-  if (u_colore == 1) tinta = VERDE;
-  if (u_colore == 2) {
-    // il colore del video, schiarito perché si stacchi dallo sfondo
-    float massimo = max(max(campione.r, campione.g), max(campione.b, 0.05));
-    tinta = mix(campione, campione / massimo, 0.75);
+  // Letter color.
+  vec3 tint = WHITE;
+  if (u_letterColor == 1) tint = GREEN;
+  if (u_letterColor == 2) {
+    // the video color, brightened so it stands out from the background
+    float peak = max(max(cellColor.r, cellColor.g), max(cellColor.b, 0.05));
+    tint = mix(cellColor, cellColor / peak, 0.75);
   }
 
-  // Sotto la cornice non c'è sfondo: si vedono solo le lettere che colano.
-  if (!dentro) {
-    if (lettera < 0.02) discard;
-    colore = vec4(tinta, lettera * u_apertura);
+  // Below the frame there is no background: only the dripping letters show.
+  if (!insideShape) {
+    if (ink < 0.02) discard;
+    outColor = vec4(tint, ink * u_opacity);
     return;
   }
 
-  // cosa c'è dietro alle lettere: nero, oppure la webcam scurita
-  vec3 fondo = u_sfondo == 1 ? webcam(p) * 0.22 : vec3(0.02);
-  // nella pozza, quello che il liquido lascia scoperto diventa nero pieno
-  if (u_tipo == 3) fondo = mix(fondo, vec3(0.0), smoothstep(0.0, 0.25, t));
-  vec3 col = mix(fondo, tinta, lettera);
+  // What sits behind the letters: black, or the dimmed webcam.
+  vec3 backdrop = u_background == 1 ? webcam(pixel) * 0.22 : vec3(0.02);
+  // In the puddle, whatever the liquid uncovers turns pure black.
+  if (u_meltType == PUDDLE) backdrop = mix(backdrop, vec3(0.0), smoothstep(0.0, 0.25, melt));
+  vec3 color = mix(backdrop, tint, ink);
 
-  // il contorno sottile, dello stesso colore delle lettere
-  vec3 filo = u_colore == 1 ? VERDE : BIANCO;
-  vec2 riferimento = u_tipo == 1 ? origine : uv; // nella cera il bordo segue la sagoma sciolta
-  vec2 dalBordo = min(riferimento, 1.0 - riferimento) * u_lati;
-  float bordo = min(dalBordo.x, dalBordo.y);
-  col = mix(filo, col, smoothstep(u_tratto, u_tratto + 1.5, bordo));
+  // The thin outline, in the same color as the letters.
+  vec3 borderColor = u_letterColor == 1 ? GREEN : WHITE;
+  vec2 borderUv = u_meltType == WAX ? source : uv; // with wax the border follows the melted shape
+  vec2 toEdge = min(borderUv, 1.0 - borderUv) * u_frameSize;
+  float edgeDistance = min(toEdge.x, toEdge.y);
+  color = mix(borderColor, color, smoothstep(u_borderWidth, u_borderWidth + 1.5, edgeDistance));
 
-  colore = vec4(col, u_apertura);
+  outColor = vec4(color, u_opacity);
 }`
