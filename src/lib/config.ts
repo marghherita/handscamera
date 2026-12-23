@@ -22,7 +22,7 @@ export const BREAK_FADE_MS = 800
 /** Strings shorter than this (CSS pixels) are treated as accidents and discarded. */
 export const MIN_STRING_LENGTH = 70
 /** When there are more strings than this, the oldest one disappears. */
-export const MAX_STRINGS = 12
+export const MAX_STRINGS = 16
 /** A new string cannot be plucked for this long, so letting go of it does not play it. */
 export const NEW_STRING_QUIET_MS = 400
 /** Minimum time between two plucks of the same string, whoever plucks it. */

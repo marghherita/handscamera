@@ -3,6 +3,7 @@
 
 import { BREAK_FADE_MS, BREAK_STRUM_MS, MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
 import type { Point } from './hands'
+import { frequencyToMidi, midiToFrequency, midiToName } from './song'
 import { BLACK, CYAN, drawLabel, drawSquare, RED, WHITE, withAlpha } from './style'
 
 export type HarpString = {
@@ -12,6 +13,8 @@ export type HarpString = {
   length: number
   /** Pitch in Hz: longer strings play lower notes. */
   frequency: number
+  /** The same pitch as a MIDI note number (60 = middle C). */
+  midi: number
   /** The pre-built sound of this string (null until sound is enabled). */
   note: AudioBuffer | null
   createdAt: number
@@ -67,23 +70,51 @@ export function snapToScale(frequency: number) {
   return MIDDLE_C * 2 ** (nearest / 12)
 }
 
-/** Longer strings play lower notes; the result always lands on the scale. */
-export function frequencyForLength(length: number) {
-  const raw = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, PITCH_CONSTANT / length))
-  return snapToScale(raw)
+/** "A3  220" — the note's name and frequency, for the label next to a string. */
+export function noteLabel(string: HarpString) {
+  return `${midiToName(string.midi)}  ${Math.round(string.frequency)}`
 }
 
-const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-
-/** "A3 220" — the note's name, octave and frequency, for the label next to a string. */
-export function noteLabel(frequency: number) {
-  const midi = Math.round(69 + 12 * Math.log2(frequency / 440))
-  return `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}  ${Math.round(frequency)}`
-}
-
-export function createString(start: Point, end: Point, now: number): HarpString {
+/**
+ * Makes a string between two points. Its length picks a rough pitch, which
+ * then lands on the nearest allowed note: the notes of the song if there is
+ * one, otherwise the default scale.
+ */
+export function createString(start: Point, end: Point, now: number, songNotes: number[] | null = null): HarpString {
   const length = Math.hypot(end.x - start.x, end.y - start.y)
-  return { start, end, length, frequency: frequencyForLength(length), note: null, createdAt: now, pluck: null }
+  const rough = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, PITCH_CONSTANT / length))
+  let midi: number
+  if (songNotes && songNotes.length > 0) {
+    const target = frequencyToMidi(rough)
+    midi = songNotes.reduce((best, note) => (Math.abs(note - target) < Math.abs(best - target) ? note : best))
+  } else {
+    midi = Math.round(frequencyToMidi(snapToScale(rough)))
+  }
+  return { start, end, length, frequency: midiToFrequency(midi), midi, note: null, createdAt: now, pluck: null }
+}
+
+/**
+ * Lays out one ready-made string per note, side by side like a real harp:
+ * low notes on the left and longer, high notes on the right and shorter.
+ */
+export function layoutStrings(notes: number[], width: number, height: number, now: number): HarpString[] {
+  const ordered = [...notes].sort((a, b) => a - b)
+  return ordered.map((midi, i) => {
+    const frequency = midiToFrequency(midi)
+    const x = (width * (i + 1)) / (ordered.length + 1)
+    const length = Math.min(height * 0.78, Math.max(90, PITCH_CONSTANT / frequency))
+    const top = (height - length) / 2
+    return {
+      start: { x, y: top },
+      end: { x, y: top + length },
+      length,
+      frequency,
+      midi,
+      note: null,
+      createdAt: now - 10_000, // old enough to be playable right away
+      pluck: null,
+    }
+  })
 }
 
 /**
@@ -128,6 +159,8 @@ export class Harp {
   strings: HarpString[] = []
   /** Strings that have been broken and are still dissolving. */
   private brokenStrings: HarpString[] = []
+  /** The note the guide wants next (MIDI number), or null when no song is loaded. */
+  nextNote: number | null = null
   private sparks: Spark[] = []
 
   /** Starts a vibration and throws sparks from the pluck point. strength: 0 to 1. */
@@ -239,6 +272,9 @@ export class Harp {
     // 1 right after a pluck, fading to 0: a plucked string is drawn bolder.
     const excitement = Math.exp(-sincePluck / 0.5)
     const ringing = excitement > 0.05
+    // The guide's next string: cyan and gently pulsing.
+    const isNext = !beingDrawn && string.brokenAt === undefined && string.midi === this.nextNote
+    const pulse = 0.65 + 0.35 * Math.sin(now / 170)
 
     // Ghosts first: the same string a few milliseconds ago, fainter each time.
     if (ringing) {
@@ -252,8 +288,14 @@ export class Harp {
     // The string itself: a hairline, dashed while it is still being stretched.
     const points = this.curve(string, now)
     ctx.setLineDash(beingDrawn ? [5, 4] : [])
-    ctx.strokeStyle = withAlpha(0.92)
-    ctx.lineWidth = 1 + 0.6 * excitement
+    if (isNext) {
+      // a soft wide band behind the line, so it can be found at a glance
+      ctx.strokeStyle = `rgba(53, 214, 230, ${0.28 * pulse})`
+      ctx.lineWidth = 9
+      this.strokeCurve(ctx, points)
+    }
+    ctx.strokeStyle = isNext ? CYAN : withAlpha(0.92)
+    ctx.lineWidth = (isNext ? 2 : 1) + 0.6 * excitement
     this.strokeCurve(ctx, points)
     ctx.setLineDash([])
 
@@ -271,8 +313,8 @@ export class Harp {
     ctx.stroke()
 
     // The two ends: one solid black square, one solid white, like anchors.
-    drawSquare(ctx, start.x, start.y, 6, BLACK, WHITE)
-    drawSquare(ctx, end.x, end.y, 6, WHITE, WHITE)
+    drawSquare(ctx, start.x, start.y, isNext ? 9 : 6, isNext ? CYAN : BLACK, isNext ? CYAN : WHITE)
+    drawSquare(ctx, end.x, end.y, isNext ? 9 : 6, isNext ? CYAN : WHITE, isNext ? CYAN : WHITE)
 
     // The note it plays, next to its first end. Cyan while it rings.
     // It sits a little along the string and off to one side, so the line never runs through it.
@@ -281,10 +323,10 @@ export class Harp {
     const side = normalY < 0 ? 1 : -1 // whichever side is "up" on screen
     drawLabel(
       ctx,
-      noteLabel(string.frequency),
+      noteLabel(string),
       start.x + alongX * 10 + normalX * side * 12,
       start.y + alongY * 10 + normalY * side * 12,
-      ringing ? CYAN : WHITE,
+      ringing || isNext ? CYAN : WHITE,
     )
 
     if (!string.pluck || sincePluck === Infinity) return

@@ -3,6 +3,8 @@
 @theme {
   --color-paper: #f5f2ea;
   --color-ink: #060606;
+  --color-cyan: #35d6e6;
+  --color-red: #ff3b30;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
 }
 

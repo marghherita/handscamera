@@ -25,9 +25,29 @@ make sound before that. The first run needs internet for the hand tracking model
   throws more sparks. One sweep of a hand plays the string once.
 - **Break them all**: close both hands into fists for a moment. Every string
   rings one last time, low to high, throws sparks and dissolves.
-- **Keyboard**: Z removes the last string, X removes them all silently.
+- **Keyboard**: Z removes the last string, X removes them all silently, N opens
+  the notes panel.
 
-Up to 12 strings stay on screen; a thirteenth replaces the oldest.
+Up to 16 strings stay on screen; one more replaces the oldest.
+
+## Playing a song with the guide
+
+Press **N** (or the **Notes** button) and type the notes of a song in the
+order you want to play them, for example `E4 G4 A4 G4 E4 D4`.
+
+- English (`C D E`) or Italian (`Do Re Mi`) names, `#` or `b`, octave number
+  optional (4 is assumed). Spaces, commas, bars and new lines all separate notes.
+- **Set up the strings** puts one ready-made string per note on screen, side
+  by side like a harp: low notes on the left. Or stretch them by hand: with a
+  song loaded, a new string always lands on one of its notes.
+- The string to play next turns **cyan and pulses**. Play it and the guide
+  moves on; any other string still sounds but does not advance.
+- The strip at the bottom shows the whole sequence and where you are. A note
+  with no string yet is shown in red.
+- **R** restarts, **← →** step back and forward.
+
+The harp reaches from A2 to C6; notes outside are moved by whole octaves. The
+notes you type are remembered in the browser. No song is built in: bring your own.
 
 ## The look
 
@@ -70,6 +90,8 @@ numbers, and two accent colors used sparingly.
 | `src/lib/config.ts`   | Every number worth tweaking                         |
 | `src/lib/hands.ts`    | MediaPipe loading, pinches, fingertips              |
 | `src/lib/strings.ts`  | Strings: crossing test, vibration, sparks, drawing  |
+| `src/lib/song.ts`     | Reads typed notes; note names and frequencies       |
+| `src/components/`     | The notes panel, the sequence strip, shadcn-style UI|
 | `src/lib/audio.ts`    | The harp-tone synthesizer and its echo              |
 | `src/lib/video.ts`    | Mirrored, dimmed webcam on the canvas               |
 | `src/lib/skeleton.ts` | The hand tracking overlay                           |

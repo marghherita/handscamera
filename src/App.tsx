@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { SongBar } from '@/components/SongBar'
+import { SongPanel } from '@/components/SongPanel'
+import { Button } from '@/components/ui/button'
 import { StringSynth } from '@/lib/audio'
 import {
   BREAK_STRUM_MS,
@@ -24,8 +27,30 @@ import {
   type Point,
 } from '@/lib/hands'
 import { drawSkeleton } from '@/lib/skeleton'
-import { createString, crossingPosition, Harp, type HarpString } from '@/lib/strings'
+import { parseSong } from '@/lib/song'
+import { createString, crossingPosition, Harp, layoutStrings, type HarpString } from '@/lib/strings'
 import { drawVideo, fitVideo, prepareCanvas } from '@/lib/video'
+
+/** Where the typed notes are remembered between visits. */
+const STORAGE_KEY = 'handscamera.song'
+
+/** Browser storage can be unavailable (private windows, strict settings): then nothing is remembered. */
+function loadSavedSong() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+function saveSong(text: string) {
+  try {
+    localStorage.setItem(STORAGE_KEY, text)
+  } catch {
+    // not being able to save is fine
+  }
+}
+
+type Command = 'undo' | 'clear' | 'layout'
 
 /** A fingertip moving this many pixels in one video frame counts as a full-strength pluck. */
 const FULL_STRENGTH_MOVE = 70
@@ -34,15 +59,41 @@ export default function App() {
   const [error, setError] = useState('')
   const [soundOn, setSoundOn] = useState(false)
   const [stringCount, setStringCount] = useState(0)
+  // The song guide: the typed text, where we are in it, and which notes have a string.
+  const [songText, setSongText] = useState(loadSavedSong)
+  const [songIndex, setSongIndex] = useState(0)
+  const [stringNotes, setStringNotes] = useState<number[]>([])
+  const [panelOpen, setPanelOpen] = useState(false)
+
+  const song = useMemo(() => parseSong(songText), [songText])
+  const hasSong = song.sequence.length > 0
+  const missing = song.distinct.filter((note) => !stringNotes.includes(note))
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // Requests from the keyboard, picked up by the render loop.
-  const pendingCommand = useRef<'undo' | 'clear' | null>(null)
+  const pendingCommand = useRef<Command | null>(null)
+  // The song and the position in it, readable from the render loop.
+  const songRef = useRef(song)
+  const songIndexRef = useRef(0)
   const synthRef = useRef<StringSynth | null>(null)
 
+  const goToNote = (index: number) => {
+    const length = songRef.current.sequence.length
+    songIndexRef.current = length === 0 ? 0 : ((index % length) + length) % length
+    setSongIndex(songIndexRef.current)
+  }
+
+  // Keep the loop's copy of the song current, and start over when the notes change.
+  useEffect(() => {
+    songRef.current = song
+    goToNote(0)
+    saveSong(songText)
+  }, [song, songText])
+
   // Browsers only allow sound after a click or key press.
-  // Keyboard: Z removes the last string, X removes them all (silently).
+  // Keyboard: Z removes the last string, X removes them all (silently),
+  // N opens the notes panel, R restarts the song, arrows step through it.
   useEffect(() => {
     const synth = new StringSynth()
     synthRef.current = synth
@@ -52,9 +103,15 @@ export default function App() {
     }
     const onKeyDown = (event: KeyboardEvent) => {
       enableSound()
+      // While typing notes, letters are just letters.
+      if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
       const key = event.key.toLowerCase()
       if (key === 'z') pendingCommand.current = 'undo'
       if (key === 'x') pendingCommand.current = 'clear'
+      if (key === 'n') setPanelOpen((open) => !open)
+      if (key === 'r') goToNote(0)
+      if (key === 'arrowright') goToNote(songIndexRef.current + 1)
+      if (key === 'arrowleft') goToNote(songIndexRef.current - 1)
     }
     window.addEventListener('pointerdown', enableSound)
     window.addEventListener('keydown', onKeyDown)
@@ -103,6 +160,11 @@ export default function App() {
       .catch(fail)
 
     const harp = new Harp()
+    /** Tells the interface which strings exist now. */
+    const reportStrings = () => {
+      setStringCount(harp.strings.length)
+      setStringNotes([...new Set(harp.strings.map((string) => string.midi))])
+    }
     let hands: Point[][] = []
     let handSides: HandSide[] = []
     let lastVideoTime = -1
@@ -133,7 +195,7 @@ export default function App() {
       if (fistsUsed || now - fistsSince < FIST_HOLD_MS || harp.strings.length === 0) return
       fistsUsed = true
       const broken = harp.breakAll(now)
-      setStringCount(0)
+      reportStrings()
       const synth = synthRef.current
       if (!synth?.isEnabled) return
       // Many notes at once add up, so each one is played more quietly.
@@ -151,7 +213,9 @@ export default function App() {
       // A fist also brings thumb and index together, so fists are ruled out.
       const pinching = hands.length === 2 && hands.every((hand) => pinchAmount(hand) < limit && !isFist(hand))
       if (pinching) {
-        stringBeingDrawn = createString(pinchPoint(hands[0]), pinchPoint(hands[1]), now)
+        // With a song loaded, the string lands on the nearest of the song's notes.
+        const songNotes = songRef.current.distinct
+        stringBeingDrawn = createString(pinchPoint(hands[0]), pinchPoint(hands[1]), now, songNotes)
         lastTwoHandPinch = now
       }
     }
@@ -162,8 +226,9 @@ export default function App() {
       if (stringBeingDrawn.length >= MIN_STRING_LENGTH) {
         stringBeingDrawn.createdAt = now
         harp.strings.push(stringBeingDrawn)
-        if (harp.strings.length > MAX_STRINGS) harp.strings.shift()
-        setStringCount(harp.strings.length)
+        const limit = Math.max(MAX_STRINGS, songRef.current.distinct.length)
+        if (harp.strings.length > limit) harp.strings.shift()
+        reportStrings()
       }
       stringBeingDrawn = null
     }
@@ -196,6 +261,8 @@ export default function App() {
             byHand[sides[handIndex]] = now
             lastPluckByHand.set(string, byHand)
             harp.pluck(string, position, strength, now)
+            // The guide moves on when the string it asked for is played.
+            if (string.midi === songRef.current.sequence[songIndexRef.current]) goToNote(songIndexRef.current + 1)
             const synth = synthRef.current
             if (synth?.isEnabled) {
               string.note ??= synth.createNote(string.frequency)
@@ -231,8 +298,16 @@ export default function App() {
       if (!command) return
       pendingCommand.current = null
       if (command === 'undo') harp.strings.pop()
-      else harp.strings.length = 0
-      setStringCount(harp.strings.length)
+      else if (command === 'clear') harp.strings.length = 0
+      else {
+        harp.strings = layoutStrings(
+          songRef.current.distinct,
+          canvas.clientWidth,
+          canvas.clientHeight,
+          performance.now(),
+        )
+      }
+      reportStrings()
     }
 
     const tick = () => {
@@ -246,6 +321,7 @@ export default function App() {
       trackHands(now)
       releaseString(now)
       runCommand()
+      harp.nextNote = songRef.current.sequence[songIndexRef.current] ?? null
       harp.update(now, deltaSeconds)
 
       const ctx = prepareCanvas(canvas)
@@ -268,7 +344,7 @@ export default function App() {
       <video ref={videoRef} playsInline muted className="hidden" />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
-      {!error && (
+      {!error && !hasSong && (
         <p className="pointer-events-none absolute inset-x-0 bottom-8 px-6 text-center text-xs tracking-widest text-paper uppercase">
           {!soundOn
             ? 'click anywhere to turn the sound on'
@@ -279,6 +355,25 @@ export default function App() {
                 : ''}
         </p>
       )}
+
+      {!error && hasSong && <SongBar song={song} index={songIndex} missing={missing} />}
+
+      {!error &&
+        (panelOpen ? (
+          <SongPanel
+            text={songText}
+            song={song}
+            missing={missing}
+            onTextChange={setSongText}
+            onAddStrings={() => (pendingCommand.current = 'layout')}
+            onRestart={() => goToNote(0)}
+            onClose={() => setPanelOpen(false)}
+          />
+        ) : (
+          <Button className="absolute top-4 right-4" onClick={() => setPanelOpen(true)}>
+            Notes
+          </Button>
+        ))}
 
       {error && (
         <p className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-paper">
