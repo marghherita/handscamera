@@ -7,6 +7,18 @@ export const PINCH_OPEN = 0.4
 /** A string is dropped this long after the two-hand pinch is lost (tracking can flicker). */
 export const RELEASE_GRACE_MS = 180
 
+/**
+ * A finger counts as curled into the palm when its tip is closer to the wrist
+ * than this many times the distance of its knuckle. A fist = all four curled.
+ */
+export const FIST_CURL = 1.1
+/** Both fists must be held this long before the strings break, so a passing fist does nothing. */
+export const FIST_HOLD_MS = 250
+/** When all strings break they are strummed low to high, this far apart. */
+export const BREAK_STRUM_MS = 45
+/** How long a broken string takes to dissolve. */
+export const BREAK_FADE_MS = 800
+
 /** Strings shorter than this (CSS pixels) are treated as accidents and discarded. */
 export const MIN_STRING_LENGTH = 70
 /** When there are more strings than this, the oldest one disappears. */

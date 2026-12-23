@@ -1,7 +1,7 @@
 // The strings of the air harp: how they are made, how they vibrate when
 // plucked, the sparks they throw, and how they are drawn.
 
-import { MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
+import { BREAK_FADE_MS, BREAK_STRUM_MS, MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
 import type { Point } from './hands'
 
 export type HarpString = {
@@ -16,6 +16,8 @@ export type HarpString = {
   createdAt: number
   /** Last pluck, or null if the string has never been played. */
   pluck: { at: number; position: number; amplitude: number } | null
+  /** Set when the string has been broken: it rings one last time from this moment, then dissolves. */
+  brokenAt?: number
 }
 
 type Spark = {
@@ -101,6 +103,7 @@ function displacement(string: HarpString, position: number, now: number) {
   const pluck = string.pluck
   if (!pluck) return 0
   const elapsed = (now - pluck.at) / 1000
+  if (elapsed < 0) return 0 // this pluck is scheduled for a moment from now
   const fade = Math.exp(-elapsed / VIBRATION_DECAY)
   if (fade < 0.01) return 0
   // The real pitch is far too fast to see, so the picture vibrates much slower.
@@ -116,18 +119,40 @@ function displacement(string: HarpString, position: number, now: number) {
 
 export class Harp {
   strings: HarpString[] = []
+  /** Strings that have been broken and are still dissolving. */
+  private brokenStrings: HarpString[] = []
   private sparks: Spark[] = []
 
   /** Starts a vibration and throws sparks from the pluck point. strength: 0 to 1. */
   pluck(string: HarpString, position: number, strength: number, now: number) {
     const amplitude = Math.min(string.length * 0.07, 8 + 22 * strength)
     string.pluck = { at: now, position, amplitude }
+    this.emitSparks(string, position, Math.round(10 + 18 * strength), now)
+  }
 
+  /**
+   * Breaks every string: they are strummed from the lowest to the highest,
+   * throw sparks along their whole length and dissolve.
+   * Returns them in strum order, so the caller can play their notes.
+   */
+  breakAll(now: number): HarpString[] {
+    const ordered = [...this.strings].sort((a, b) => a.frequency - b.frequency)
+    ordered.forEach((string, i) => {
+      const at = now + i * BREAK_STRUM_MS
+      string.pluck = { at, position: 0.5, amplitude: Math.min(string.length * 0.1, 34) }
+      string.brokenAt = at
+      for (const position of [0.1, 0.3, 0.5, 0.7, 0.9]) this.emitSparks(string, position, 7, now)
+    })
+    this.brokenStrings.push(...ordered)
+    this.strings = []
+    return ordered
+  }
+
+  private emitSparks(string: HarpString, position: number, count: number, now: number) {
     const x = string.start.x + (string.end.x - string.start.x) * position
     const y = string.start.y + (string.end.y - string.start.y) * position
     const alongX = (string.end.x - string.start.x) / string.length
     const alongY = (string.end.y - string.start.y) / string.length
-    const count = Math.round(10 + 18 * strength)
     for (let i = 0; i < count; i++) {
       // Most sparks shoot along the string, a few scatter sideways.
       const along = (Math.random() < 0.5 ? -1 : 1) * (120 + Math.random() * 420)
@@ -147,6 +172,7 @@ export class Harp {
   /** Moves the sparks forward and removes the ones that have burnt out. */
   update(now: number, deltaSeconds: number) {
     this.sparks = this.sparks.filter((spark) => now - spark.bornAt < spark.lifetime)
+    this.brokenStrings = this.brokenStrings.filter((string) => now - string.brokenAt! < BREAK_FADE_MS)
     for (const spark of this.sparks) {
       spark.x += spark.velocityX * deltaSeconds
       spark.y += spark.velocityY * deltaSeconds
@@ -161,6 +187,12 @@ export class Harp {
     ctx.globalCompositeOperation = 'lighter'
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    for (const string of this.brokenStrings) {
+      // A broken string fades out while it rings its last note.
+      ctx.globalAlpha = 1 - Math.min(1, Math.max(0, (now - string.brokenAt!) / BREAK_FADE_MS))
+      this.drawString(ctx, string, now)
+    }
+    ctx.globalAlpha = 1
     for (const string of this.strings) this.drawString(ctx, string, now)
     if (stringBeingDrawn) this.drawString(ctx, stringBeingDrawn, now)
     this.drawSparks(ctx, now)
@@ -184,7 +216,7 @@ export class Harp {
     }
 
     // A recently plucked string burns brighter.
-    const sincePluck = string.pluck ? (now - string.pluck.at) / 1000 : Infinity
+    const sincePluck = string.pluck && now >= string.pluck.at ? (now - string.pluck.at) / 1000 : Infinity
     const excitement = Math.exp(-sincePluck / 0.5)
 
     // Wide soft halo first, then a thin bright core on top.
@@ -232,7 +264,7 @@ export class Harp {
     ctx.lineWidth = 1.5
     for (const spark of this.sparks) {
       const life = 1 - (now - spark.bornAt) / spark.lifetime
-      ctx.globalAlpha = life
+      ctx.globalAlpha = Math.max(0, life)
       ctx.strokeStyle = spark.color
       // Each spark is a short streak pointing where it is going.
       ctx.beginPath()

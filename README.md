@@ -23,7 +23,9 @@ make sound before that. The first run needs internet for the hand tracking model
 - **Leave it in the air**: open your fingers. The string stays where it was.
 - **Pluck**: pass any fingertip through a string. Faster = louder, and it
   throws more sparks. One sweep of a hand plays the string once.
-- **Keyboard**: Z removes the last string, X removes them all.
+- **Break them all**: close both hands into fists for a moment. Every string
+  rings one last time, low to high, throws sparks and dissolves.
+- **Keyboard**: Z removes the last string, X removes them all silently.
 
 Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 
@@ -70,3 +72,4 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 | which notes are allowed           | `SCALE` in `src/lib/config.ts`                 |
 | string colors and glow            | `src/lib/strings.ts`                           |
 | how easily a finger plucks        | `MIN_PLUCK_MOVE` in `src/lib/config.ts`        |
+| how tight a fist must be          | `FIST_CURL`, `FIST_HOLD_MS` in `config.ts`     |

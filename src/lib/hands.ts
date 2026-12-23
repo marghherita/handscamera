@@ -2,6 +2,7 @@
 // simple things: pinches, pinch positions and fingertips.
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
+import { FIST_CURL } from './config'
 
 export type Point = { x: number; y: number }
 export type HandSide = 'left' | 'right'
@@ -45,6 +46,25 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
  */
 export function pinchAmount(hand: Point[]): number {
   return distance(hand[THUMB_TIP], hand[INDEX_TIP]) / distance(hand[WRIST], hand[MIDDLE_KNUCKLE])
+}
+
+/** For index, middle, ring and little finger: [knuckle, tip] landmark indices. */
+const FINGERS = [
+  [5, 8],
+  [9, 12],
+  [13, 16],
+  [17, 20],
+]
+
+/**
+ * A fist: all four fingers folded into the palm, so each fingertip sits about
+ * as close to the wrist as its own knuckle. In a pinch the index finger still
+ * reaches forward, well past its knuckle, so the two are not confused.
+ */
+export function isFist(hand: Point[]): boolean {
+  return FINGERS.every(
+    ([knuckle, tip]) => distance(hand[tip], hand[WRIST]) < FIST_CURL * distance(hand[knuckle], hand[WRIST]),
+  )
 }
 
 /** Where a pinch is: halfway between thumb tip and index tip. */

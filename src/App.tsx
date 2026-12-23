@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { StringSynth } from '@/lib/audio'
 import {
+  BREAK_STRUM_MS,
+  FIST_HOLD_MS,
   MAX_STRINGS,
   MIN_PLUCK_MOVE,
   MIN_STRING_LENGTH,
@@ -11,7 +13,15 @@ import {
   RELEASE_GRACE_MS,
   SAME_HAND_LOCKOUT_MS,
 } from '@/lib/config'
-import { FINGERTIPS, handSide, loadHandTracker, pinchAmount, pinchPoint, type Point } from '@/lib/hands'
+import {
+  FINGERTIPS,
+  handSide,
+  isFist,
+  loadHandTracker,
+  pinchAmount,
+  pinchPoint,
+  type Point,
+} from '@/lib/hands'
 import { drawSkeleton } from '@/lib/skeleton'
 import { createString, crossingPosition, Harp, type HarpString } from '@/lib/strings'
 import { drawVideo, fitVideo, prepareCanvas } from '@/lib/video'
@@ -31,7 +41,7 @@ export default function App() {
   const synthRef = useRef<StringSynth | null>(null)
 
   // Browsers only allow sound after a click or key press.
-  // Keyboard: Z removes the last string, X removes them all.
+  // Keyboard: Z removes the last string, X removes them all (silently).
   useEffect(() => {
     const synth = new StringSynth()
     synthRef.current = synth
@@ -105,11 +115,39 @@ export default function App() {
     // For each string: when each hand last plucked it (one sweep = one note).
     const lastPluckByHand = new WeakMap<HarpString, Record<string, number>>()
 
+    // Two fists: when they closed, and whether they already broke the strings.
+    let fistsSince: number | null = null
+    let fistsUsed = false
+
+    /** Two fists held for a moment break every string, with one last strum. */
+    const breakOnFists = (now: number) => {
+      const bothFists = hands.length === 2 && hands.every(isFist)
+      if (!bothFists) {
+        fistsSince = null
+        fistsUsed = false
+        return
+      }
+      fistsSince ??= now
+      if (fistsUsed || now - fistsSince < FIST_HOLD_MS || harp.strings.length === 0) return
+      fistsUsed = true
+      const broken = harp.breakAll(now)
+      setStringCount(0)
+      const synth = synthRef.current
+      if (!synth?.isEnabled) return
+      // Many notes at once add up, so each one is played more quietly.
+      const strength = 0.75 / Math.sqrt(broken.length)
+      broken.forEach((string, i) => {
+        string.note ??= synth.createNote(string.frequency)
+        synth.play(string.note, strength, (i * BREAK_STRUM_MS) / 1000)
+      })
+    }
+
     /** Both hands pinching = a string is stretched between the two pinches. */
     const stretchString = (now: number) => {
       // Once a string is being drawn, the pinch may loosen a little without breaking it.
       const limit = stringBeingDrawn ? PINCH_OPEN : PINCH_CLOSED
-      const pinching = hands.length === 2 && hands.every((hand) => pinchAmount(hand) < limit)
+      // A fist also brings thumb and index together, so fists are ruled out.
+      const pinching = hands.length === 2 && hands.every((hand) => pinchAmount(hand) < limit && !isFist(hand))
       if (pinching) {
         stringBeingDrawn = createString(pinchPoint(hands[0]), pinchPoint(hands[1]), now)
         lastTwoHandPinch = now
@@ -180,6 +218,7 @@ export default function App() {
       )
       const sides = hands.map((_, i) => handSide(result.handedness[i]?.[0]?.categoryName))
 
+      breakOnFists(now)
       stretchString(now)
       pluckStrings(sides, now)
     }

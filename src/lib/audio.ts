@@ -103,8 +103,11 @@ export class StringSynth {
     return buffer
   }
 
-  /** Plays a note. strength goes from 0 (barely touched) to 1 (hard flick). */
-  play(note: AudioBuffer | null, strength: number) {
+  /**
+   * Plays a note. strength goes from 0 (barely touched) to 1 (hard flick).
+   * delaySeconds lets several notes be lined up one after another, as in a strum.
+   */
+  play(note: AudioBuffer | null, strength: number, delaySeconds = 0) {
     if (!this.context || !this.output || !note) return
     const source = this.context.createBufferSource()
     source.buffer = note
@@ -112,7 +115,7 @@ export class StringSynth {
     level.gain.value = 0.35 + 0.65 * Math.min(1, Math.max(0, strength))
     source.connect(level)
     level.connect(this.output)
-    source.start()
+    source.start(this.context.currentTime + delaySeconds)
   }
 
   close() {
