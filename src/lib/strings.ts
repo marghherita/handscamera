@@ -6,6 +6,7 @@ import {
   BREAK_STRUM_MS,
   FOCUS_FADE_MS,
   FOCUS_PREVIEW_ALPHA,
+  GUIDE_ARM_MS,
   MAX_FREQUENCY,
   MIN_FREQUENCY,
   PITCH_CONSTANT,
@@ -177,6 +178,22 @@ export class Harp {
    * Otherwise, reaching for the right string would mean brushing all the others.
    */
   focus = false
+  /** When the guide last moved on to a new note. */
+  nextSince = -Infinity
+
+  /** How far the next string has lit up, from 0 (just became next) to 1 (ready). */
+  private armProgress(now: number) {
+    return Math.min(1, Math.max(0, (now - this.nextSince) / GUIDE_ARM_MS))
+  }
+
+  /**
+   * Can this string be played right now? In focus mode only the next string
+   * can, and only once it is fully lit: a faint string never sounds.
+   */
+  canPlay(string: HarpString, now: number) {
+    if (!this.focus) return true
+    return string.midi === this.nextNote && this.armProgress(now) >= 1
+  }
   private sparks: Spark[] = []
 
   /** Starts a vibration and throws sparks from the pluck point. strength: 0 to 1. */
@@ -261,7 +278,11 @@ export class Harp {
 
   /** How visible a string is, from 0 to 1. Outside focus mode every string is fully visible. */
   private visibility(string: HarpString, now: number) {
-    if (!this.focus || string.midi === this.nextNote) return 1
+    if (!this.focus) return 1
+    // The next string grows from a faint preview to full brightness; only then can it be played.
+    if (string.midi === this.nextNote) {
+      return FOCUS_PREVIEW_ALPHA + (1 - FOCUS_PREVIEW_ALPHA) * this.armProgress(now)
+    }
     // A string that was just played rings out and fades, instead of vanishing at once.
     const sincePluck = string.pluck ? now - string.pluck.at : Infinity
     const ringOut = sincePluck >= 0 && sincePluck < FOCUS_FADE_MS ? 1 - sincePluck / FOCUS_FADE_MS : 0
@@ -302,7 +323,12 @@ export class Harp {
     const excitement = Math.exp(-sincePluck / 0.5)
     const ringing = excitement > 0.05
     // The guide's next string: cyan and gently pulsing.
-    const isNext = !beingDrawn && string.brokenAt === undefined && string.midi === this.nextNote
+    // It only turns cyan once it can actually be played.
+    const isNext =
+      !beingDrawn &&
+      string.brokenAt === undefined &&
+      string.midi === this.nextNote &&
+      (!this.focus || this.armProgress(now) >= 1)
     const pulse = 0.65 + 0.35 * Math.sin(now / 170)
 
     // Ghosts first: the same string a few milliseconds ago, fainter each time.

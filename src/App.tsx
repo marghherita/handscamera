@@ -177,6 +177,7 @@ export default function App() {
     let handSides: HandSide[] = []
     let lastVideoTime = -1
     let lastTick = performance.now()
+    let lastGuideIndex = songIndexRef.current
 
     // The string currently stretched between two pinches, not yet let go.
     let stringBeingDrawn: HarpString | null = null
@@ -258,8 +259,8 @@ export default function App() {
           if (moved < MIN_PLUCK_MOVE) continue
 
           for (const string of harp.strings) {
-            // In focus mode the hidden strings cannot be played by accident.
-            if (harp.focus && string.midi !== harp.nextNote) continue
+            // In focus mode hidden and faint strings cannot be played by accident.
+            if (!harp.canPlay(string, now)) continue
             if (now - string.createdAt < NEW_STRING_QUIET_MS) continue
             if (now - (lastPluck.get(string) ?? 0) < PLUCK_COOLDOWN_MS) continue
             const byHand = lastPluckByHand.get(string) ?? {}
@@ -335,6 +336,11 @@ export default function App() {
       harp.nextNote = sequence[songIndexRef.current] ?? null
       harp.upcomingNote = sequence.length > 1 ? sequence[(songIndexRef.current + 1) % sequence.length] : null
       harp.focus = focusRef.current && sequence.length > 0
+      // Each time the guide moves on, the new string needs a moment to light up.
+      if (songIndexRef.current !== lastGuideIndex) {
+        lastGuideIndex = songIndexRef.current
+        harp.nextSince = now
+      }
       harp.update(now, deltaSeconds)
 
       const ctx = prepareCanvas(canvas)

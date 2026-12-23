@@ -54,6 +54,12 @@ export const SCALE = [0, 2, 4, 7, 9]
 
 /** With a song loaded and focus on, a string that was just played takes this long to fade away. */
 export const FOCUS_FADE_MS = 650
+/**
+ * After a note is played, the following string takes this long to light up.
+ * Until it is fully lit it cannot be played, so a hand that is still sweeping
+ * past does not set it off by accident.
+ */
+export const GUIDE_ARM_MS = 280
 /** How visible the string after the next one is, as a faint preview. 0 hides it. */
 export const FOCUS_PREVIEW_ALPHA = 0.22
 
