@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { inquadra, Pittore } from '@/lib/disegno'
 import { caricaMani, cornice as trovaCornice, pizzico, qualeMano, type Cornice, type Punto } from '@/lib/mani'
 import { disegnaScheletro } from '@/lib/scheletro'
-import { COLORI, SFONDI } from '@/lib/varianti'
+import { COLORI, DURATA_MELTING, MELTING, SFONDI } from '@/lib/varianti'
 
 export default function App() {
   const [errore, setErrore] = useState('')
   const [sfondo, setSfondo] = useState(0)
   const [colore, setColore] = useState(0)
+  const [melting, setMelting] = useState<number | null>(null) // quale tipo è attivo, o null
   const [haVistoCornice, setHaVistoCornice] = useState(false)
 
   const video = useRef<HTMLVideoElement>(null)
@@ -17,6 +18,9 @@ export default function App() {
   // servono anche dentro al ciclo di disegno, che non si riavvia a ogni cambio
   const sfondoOra = useRef(0)
   const coloreOra = useRef(0)
+  // melting: quale tipo, se è attivo, e quando è partito
+  const tipoOra = useRef(-1)
+  const scioltoDa = useRef<number | null>(null)
 
   const prossimoSfondo = () => {
     sfondoOra.current = (sfondoOra.current + 1) % SFONDI.length
@@ -27,11 +31,34 @@ export default function App() {
     setColore(coloreOra.current)
   }
 
-  // Tastiera, per provare senza gesti: S = sfondo dopo, C = colore dopo
+  // Mano sinistra: a ogni tocco cambia il colore delle lettere; finiti i tre
+  // colori passa allo sfondo dopo e ricomincia.
+  const prossimaVariante = () => {
+    if (coloreOra.current === COLORI.length - 1) prossimoSfondo()
+    prossimoColore()
+  }
+  // Mano destra: se la cornice è intera la scioglie (ogni volta in un modo
+  // diverso, a rotazione); se è sciolta la rimette a posto.
+  const sciogli = (tipo?: number) => {
+    if (scioltoDa.current !== null && tipo === undefined) {
+      scioltoDa.current = null
+      setMelting(null)
+      return
+    }
+    tipoOra.current = tipo ?? (tipoOra.current + 1) % MELTING.length
+    scioltoDa.current = performance.now()
+    setMelting(tipoOra.current)
+  }
+
+  // Tastiera, per provare senza gesti: S = sfondo dopo, C = colore dopo,
+  // M = sciogli / ricomponi, 1 2 3 = sciogli in quel modo preciso
   useEffect(() => {
     const tasto = (e: KeyboardEvent) => {
       if (e.key === 's' || e.key === 'S') prossimoSfondo()
       if (e.key === 'c' || e.key === 'C') prossimoColore()
+      if (e.key === 'm' || e.key === 'M') sciogli()
+      const n = Number(e.key)
+      if (n >= 1 && n <= MELTING.length) sciogli(n - 1)
     }
     window.addEventListener('keydown', tasto)
     return () => window.removeEventListener('keydown', tasto)
@@ -85,6 +112,7 @@ export default function App() {
     let apertura = 0
     let ultimoTempo = -1
     let ultimeMani: Punto[][] = []
+    let sciolto = 0 // da 0 (intera) a 1 (del tutto sciolta)
     // per ogni mano: da quando è chiuso il pizzico (null = dita aperte)
     const pizzicoDa: Record<'destra' | 'sinistra', number | null> = { destra: null, sinistra: null }
 
@@ -106,8 +134,8 @@ export default function App() {
         ultimeMani = trovate
 
         // 2. pizzico (pollice + indice), un tocco veloce:
-        //    mano destra = cambia colore delle lettere
-        //    mano sinistra = cambia sfondo
+        //    mano destra = scioglie la cornice (o la ricompone)
+        //    mano sinistra = cambia colore delle lettere e sfondo
         //    Il cambio avviene quando riapri le dita.
         trovate.forEach((mano, i) => {
           const quale = qualeMano(esito.handedness[i]?.[0]?.categoryName)
@@ -116,8 +144,8 @@ export default function App() {
             pizzicoDa[quale] = ora
           } else if (stretta > 0.4 && pizzicoDa[quale] !== null) {
             if (ora - pizzicoDa[quale]! < 700) {
-              if (quale === 'destra') prossimoColore()
-              else prossimoSfondo()
+              if (quale === 'destra') sciogli()
+              else prossimaVariante()
             }
             pizzicoDa[quale] = null
           }
@@ -143,7 +171,13 @@ export default function App() {
 
       // 4. disegna: prima la webcam, poi la cornice con le lettere
       pittore.sfondo(v)
-      if (liscia) pittore.cornice(liscia, apertura, sfondoOra.current, coloreOra.current)
+      //    Lo scioglimento avanza da solo fino in fondo e lì resta; quando
+      //    viene annullato torna a zero in fretta.
+      if (scioltoDa.current !== null) sciolto = Math.min(1, (ora - scioltoDa.current) / DURATA_MELTING)
+      else sciolto = sciolto < 0.01 ? 0 : sciolto * 0.8
+      if (liscia) {
+        pittore.cornice(liscia, apertura, sfondoOra.current, coloreOra.current, sciolto, Math.max(0, tipoOra.current))
+      }
 
       // lo scheletro delle mani, sopra a tutto
       if (scheletro.current) disegnaScheletro(scheletro.current, ultimeMani)
@@ -178,6 +212,7 @@ export default function App() {
         className="pointer-events-none absolute top-0 left-0 origin-top-left text-xs tracking-widest whitespace-nowrap text-carta uppercase opacity-0 mix-blend-difference"
       >
         sfondo {SFONDI[sfondo]} · lettere {COLORI[colore]}
+        {melting !== null && ` · ${MELTING[melting]}`}
       </div>
 
       {!haVistoCornice && !errore && (

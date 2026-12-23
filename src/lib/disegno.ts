@@ -124,8 +124,16 @@ export class Pittore {
    * cornice: i 4 angoli in pixel CSS
    * apertura: da 0 (invisibile) a 1 (piena)
    * sfondo, colore: quale variante (vedi varianti.ts)
+   * sciolto: da 0 (intera) a 1 (del tutto sciolta); tipo: quale melting
    */
-  cornice(cornice: Cornice, apertura: number, sfondo: number, colore: number) {
+  cornice(
+    cornice: Cornice,
+    apertura: number,
+    sfondo: number,
+    colore: number,
+    sciolto = 0,
+    tipo = 0,
+  ) {
     if (apertura <= 0.001) return
     const gl = this.gl
     const densita = this.densita
@@ -150,6 +158,20 @@ export class Pittore {
       Math.max(1, altezza / (CELLA[1] * densita)),
     )
     gl.uniform1f(this.u('u_apertura'), apertura)
+
+    // Quando si scioglie, la zona di disegno si allunga fino in fondo allo
+    // schermo: "estesa" dice di quante volte va allungata la cornice.
+    let estesa = 1
+    if (sciolto > 0) {
+      const fondo = this.canvas.clientHeight
+      const lungo = (su: { y: number }, giu: { y: number }) =>
+        giu.y - su.y > 20 ? (fondo - su.y) / (giu.y - su.y) : 1
+      estesa = Math.min(12, Math.max(1, lungo(A, D), lungo(B, C)))
+    }
+    gl.uniform1f(this.u('u_estesa'), estesa)
+    gl.uniform1f(this.u('u_sciolto'), sciolto)
+    gl.uniform1i(this.u('u_tipo'), tipo)
+
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 

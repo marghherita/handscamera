@@ -18,13 +18,25 @@ riconoscimento delle mani viene scaricato dalla rete.
 
 - **Cornice**: avvicina le due mani. Le punte di pollici e indici sono i
   quattro angoli.
-- **Mano destra**, tocco veloce pollice + indice: cambia il colore delle
-  lettere (bianche, verdi, colore del video).
-- **Mano sinistra**, tocco veloce pollice + indice: cambia lo sfondo dentro la
-  cornice (nero, video scurito, video).
-- **Tastiera**: C cambia colore, S cambia sfondo.
+- **Mano sinistra**, tocco veloce pollice + indice: cambia il colore delle
+  lettere (bianche, verdi, colore del video). Finiti i tre colori cambia anche
+  lo sfondo dentro la cornice (nero, video scurito) e ricomincia.
+- **Mano destra**, tocco veloce pollice + indice: fa partire il melting. Va
+  avanti da solo per circa 4 secondi e poi resta sciolto. Un altro tocco con
+  la destra rimette tutto a posto; quello dopo scioglie in un altro modo.
+- **Tastiera**: C cambia colore, S cambia sfondo, M scioglie o ricompone,
+  1 2 3 fanno partire direttamente un tipo di melting.
 
 Il cambio avviene quando riapri le dita.
+
+## I tre melting
+
+1. **Colata** — ogni colonna di lettere scivola giù con la sua velocità. Il
+   riquadro resta fermo e le lettere gocciolano oltre il bordo.
+2. **Cera** — tutta la sagoma si affloscia: il bordo basso si allunga in gocce
+   e le lettere si stirano con lui.
+3. **Caduta** — le lettere si staccano una a una, prima quelle in basso, e
+   cadono fino in fondo allo schermo, dove l'immagine si ricompone.
 
 Sulle mani si vede lo scheletro del tracciamento: i 21 punti di ogni mano
 uniti da linee bianche.
@@ -47,7 +59,8 @@ uniti da linee bianche.
 | ------------------------------------- | --------------------- |
 | quanto sono fitte le lettere          | `src/lib/varianti.ts` |
 | i caratteri usati                     | `src/lib/glifi.ts`    |
-| sfondi e colori                       | `src/lib/shader.ts`   |
+| sfondi, colori e i tre melting        | `src/lib/shader.ts`   |
+| durata del melting                    | `src/lib/varianti.ts` |
 | destra e sinistra scambiate           | `src/lib/mani.ts`     |
 | sensibilità del pizzico (0.25 / 0.4)  | `src/App.tsx`         |
 | aspetto dello scheletro delle mani    | `src/lib/scheletro.ts`|
