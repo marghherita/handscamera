@@ -29,6 +29,20 @@ make sound before that. The first run needs internet for the hand tracking model
 
 Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 
+## The look
+
+A "tracking overlay": hairlines, small squares (solid and hollow), tiny
+numbers, and two accent colors used sparingly.
+
+- **Hands** — bones as hairlines, joints as small squares, fingertips as larger
+  white squares with a number, the wrist in cyan, and a box around each hand
+  with its status (`OPEN`, `PINCH`, `FIST`). The thumb and index tips turn red
+  when they touch.
+- **Strings** — a hairline with ruler ticks, a black and a white square at the
+  ends, and the note it plays next to it (`A3 220`). While it rings the label
+  turns cyan, fainter copies trail behind it, a red square marks where it was
+  plucked, and the sparks are tiny squares.
+
 ## How it works
 
 1. **Hands** — MediaPipe returns 21 landmarks per hand on every video frame
@@ -58,7 +72,8 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 | `src/lib/strings.ts`  | Strings: crossing test, vibration, sparks, drawing  |
 | `src/lib/audio.ts`    | The harp-tone synthesizer and its echo              |
 | `src/lib/video.ts`    | Mirrored, dimmed webcam on the canvas               |
-| `src/lib/skeleton.ts` | The hand skeleton overlay                           |
+| `src/lib/skeleton.ts` | The hand tracking overlay                           |
+| `src/lib/style.ts`    | Shared colors, squares and labels                   |
 
 ## Where to change things
 
@@ -70,6 +85,8 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 | how long notes ring               | `RING_SECONDS` in `src/lib/audio.ts`           |
 | how bright or round the tone is   | `ROLLOFF`, `OVERTONES` in `src/lib/audio.ts`   |
 | which notes are allowed           | `SCALE` in `src/lib/config.ts`                 |
-| string colors and glow            | `src/lib/strings.ts`                           |
+| colors and label font             | `src/lib/style.ts`                             |
+| how strings are drawn             | `drawString` in `src/lib/strings.ts`           |
+| how hands are drawn               | `src/lib/skeleton.ts`                          |
 | how easily a finger plucks        | `MIN_PLUCK_MOVE` in `src/lib/config.ts`        |
 | how tight a fist must be          | `FIST_CURL`, `FIST_HOLD_MS` in `config.ts`     |

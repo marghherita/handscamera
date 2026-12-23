@@ -3,6 +3,7 @@
 
 import { BREAK_FADE_MS, BREAK_STRUM_MS, MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
 import type { Point } from './hands'
+import { BLACK, CYAN, drawLabel, drawSquare, RED, WHITE, withAlpha } from './style'
 
 export type HarpString = {
   start: Point
@@ -28,6 +29,7 @@ type Spark = {
   bornAt: number
   lifetime: number
   color: string
+  size: number
 }
 
 /** How many overtones are added up to shape the vibration. */
@@ -38,6 +40,10 @@ const VIBRATION_DECAY = 0.9
 const PULSE_TRAVEL = 0.28
 /** Points used to draw one string. More = smoother curve. */
 const SEGMENTS = 48
+/** Distance between the ruler ticks along a string, in pixels. */
+const TICK_SPACING = 36
+/** Fainter copies of a vibrating string, drawn slightly back in time, so it blurs like a real one. */
+const GHOSTS = [0.012, 0.024, 0.036]
 
 /** Frequency of middle C, the reference the scale is built on. */
 const MIDDLE_C = 261.63
@@ -67,11 +73,12 @@ export function frequencyForLength(length: number) {
   return snapToScale(raw)
 }
 
-/** Low notes glow warm amber, high notes cool blue. */
-export function colorForFrequency(frequency: number, alpha = 1) {
-  const position = Math.log(frequency / MIN_FREQUENCY) / Math.log(MAX_FREQUENCY / MIN_FREQUENCY)
-  const hue = 38 + position * 170
-  return `hsla(${hue.toFixed(0)}, 95%, 72%, ${alpha})`
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+
+/** "A3 220" — the note's name, octave and frequency, for the label next to a string. */
+export function noteLabel(frequency: number) {
+  const midi = Math.round(69 + 12 * Math.log2(frequency / 440))
+  return `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}  ${Math.round(frequency)}`
 }
 
 export function createString(start: Point, end: Point, now: number): HarpString {
@@ -164,7 +171,9 @@ export class Harp {
         velocityY: alongY * along + alongX * sideways,
         bornAt: now,
         lifetime: 350 + Math.random() * 550,
-        color: colorForFrequency(string.frequency),
+        // mostly white, with the occasional accent
+        color: Math.random() < 0.15 ? RED : Math.random() < 0.18 ? CYAN : WHITE,
+        size: Math.random() < 0.3 ? 3 : 2,
       })
     }
   }
@@ -183,94 +192,131 @@ export class Harp {
 
   draw(ctx: CanvasRenderingContext2D, now: number, stringBeingDrawn: HarpString | null) {
     ctx.save()
-    // "lighter" adds colors together, so overlapping light gets brighter, like real glow.
-    ctx.globalCompositeOperation = 'lighter'
-    ctx.lineCap = 'round'
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.lineCap = 'butt'
     ctx.lineJoin = 'round'
     for (const string of this.brokenStrings) {
       // A broken string fades out while it rings its last note.
       ctx.globalAlpha = 1 - Math.min(1, Math.max(0, (now - string.brokenAt!) / BREAK_FADE_MS))
-      this.drawString(ctx, string, now)
+      this.drawString(ctx, string, now, false)
     }
     ctx.globalAlpha = 1
-    for (const string of this.strings) this.drawString(ctx, string, now)
-    if (stringBeingDrawn) this.drawString(ctx, stringBeingDrawn, now)
+    for (const string of this.strings) this.drawString(ctx, string, now, false)
+    if (stringBeingDrawn) this.drawString(ctx, stringBeingDrawn, now, true)
     this.drawSparks(ctx, now)
     ctx.restore()
   }
 
-  private drawString(ctx: CanvasRenderingContext2D, string: HarpString, now: number) {
+  /** The string's shape at a given moment, as a list of points. */
+  private curve(string: HarpString, at: number): Point[] {
     const { start, end, length } = string
     // The direction at right angles to the string: vibration moves along it.
     const normalX = -(end.y - start.y) / length
     const normalY = (end.x - start.x) / length
-
-    ctx.beginPath()
+    const points: Point[] = []
     for (let i = 0; i <= SEGMENTS; i++) {
       const position = i / SEGMENTS
-      const push = displacement(string, position, now)
-      const x = start.x + (end.x - start.x) * position + normalX * push
-      const y = start.y + (end.y - start.y) * position + normalY * push
-      if (i === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
+      const push = displacement(string, position, at)
+      points.push({
+        x: start.x + (end.x - start.x) * position + normalX * push,
+        y: start.y + (end.y - start.y) * position + normalY * push,
+      })
     }
+    return points
+  }
 
-    // A recently plucked string burns brighter.
+  private strokeCurve(ctx: CanvasRenderingContext2D, points: Point[]) {
+    ctx.beginPath()
+    points.forEach((point, i) => (i === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)))
+    ctx.stroke()
+  }
+
+  private drawString(ctx: CanvasRenderingContext2D, string: HarpString, now: number, beingDrawn: boolean) {
+    const { start, end, length } = string
+    const normalX = -(end.y - start.y) / length
+    const normalY = (end.x - start.x) / length
     const sincePluck = string.pluck && now >= string.pluck.at ? (now - string.pluck.at) / 1000 : Infinity
+    // 1 right after a pluck, fading to 0: a plucked string is drawn bolder.
     const excitement = Math.exp(-sincePluck / 0.5)
+    const ringing = excitement > 0.05
 
-    // Wide soft halo first, then a thin bright core on top.
-    ctx.shadowColor = colorForFrequency(string.frequency)
-    ctx.shadowBlur = 14 + 22 * excitement
-    ctx.strokeStyle = colorForFrequency(string.frequency, 0.55 + 0.35 * excitement)
-    ctx.lineWidth = 2.2 + 2 * excitement
-    ctx.stroke()
-    ctx.shadowBlur = 0
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
-    ctx.lineWidth = 1
-    ctx.stroke()
-
-    // The two ends, like the pegs holding the string.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'
-    for (const point of [start, end]) {
-      ctx.beginPath()
-      ctx.arc(point.x, point.y, 3, 0, Math.PI * 2)
-      ctx.fill()
+    // Ghosts first: the same string a few milliseconds ago, fainter each time.
+    if (ringing) {
+      ctx.lineWidth = 0.75
+      GHOSTS.forEach((secondsAgo, i) => {
+        ctx.strokeStyle = withAlpha(0.3 * excitement * (1 - i / GHOSTS.length))
+        this.strokeCurve(ctx, this.curve(string, now - secondsAgo * 1000))
+      })
     }
 
-    // Two bright pulses run from the pluck point to the ends.
-    if (string.pluck && sincePluck < PULSE_TRAVEL) {
+    // The string itself: a hairline, dashed while it is still being stretched.
+    const points = this.curve(string, now)
+    ctx.setLineDash(beingDrawn ? [5, 4] : [])
+    ctx.strokeStyle = withAlpha(0.92)
+    ctx.lineWidth = 1 + 0.6 * excitement
+    this.strokeCurve(ctx, points)
+    ctx.setLineDash([])
+
+    // Ruler ticks along it, which ride the vibration.
+    const tickCount = Math.floor(length / TICK_SPACING)
+    ctx.strokeStyle = withAlpha(0.55)
+    ctx.lineWidth = 0.75
+    ctx.beginPath()
+    for (let i = 1; i < tickCount; i++) {
+      const point = points[Math.round((i / tickCount) * SEGMENTS)]
+      const reach = i % 5 === 0 ? 5 : 2.5 // every fifth tick is longer
+      ctx.moveTo(point.x - normalX * reach, point.y - normalY * reach)
+      ctx.lineTo(point.x + normalX * reach, point.y + normalY * reach)
+    }
+    ctx.stroke()
+
+    // The two ends: one solid black square, one solid white, like anchors.
+    drawSquare(ctx, start.x, start.y, 6, BLACK, WHITE)
+    drawSquare(ctx, end.x, end.y, 6, WHITE, WHITE)
+
+    // The note it plays, next to its first end. Cyan while it rings.
+    // It sits a little along the string and off to one side, so the line never runs through it.
+    const alongX = (end.x - start.x) / length
+    const alongY = (end.y - start.y) / length
+    const side = normalY < 0 ? 1 : -1 // whichever side is "up" on screen
+    drawLabel(
+      ctx,
+      noteLabel(string.frequency),
+      start.x + alongX * 10 + normalX * side * 12,
+      start.y + alongY * 10 + normalY * side * 12,
+      ringing ? CYAN : WHITE,
+    )
+
+    if (!string.pluck || sincePluck === Infinity) return
+
+    // Where it was plucked: a red square that fades.
+    if (sincePluck < 0.45) {
+      const index = Math.round(string.pluck.position * SEGMENTS)
+      const alpha = ctx.globalAlpha
+      ctx.globalAlpha = alpha * (1 - sincePluck / 0.45)
+      drawSquare(ctx, points[index].x, points[index].y, 8, null, RED)
+      drawSquare(ctx, points[index].x, points[index].y, 3, RED, null)
+      ctx.globalAlpha = alpha
+    }
+
+    // Two white squares run from the pluck point to the ends.
+    if (sincePluck < PULSE_TRAVEL) {
       const travelled = sincePluck / PULSE_TRAVEL
-      ctx.shadowColor = '#fff'
-      ctx.shadowBlur = 18
       for (const target of [0, 1]) {
         const position = string.pluck.position + (target - string.pluck.position) * travelled
-        const push = displacement(string, position, now)
-        ctx.beginPath()
-        ctx.arc(
-          start.x + (end.x - start.x) * position + normalX * push,
-          start.y + (end.y - start.y) * position + normalY * push,
-          4 * (1 - travelled) + 1.5,
-          0,
-          Math.PI * 2,
-        )
-        ctx.fill()
+        const point = points[Math.round(position * SEGMENTS)]
+        drawSquare(ctx, point.x, point.y, 4, WHITE, null)
       }
-      ctx.shadowBlur = 0
     }
   }
 
+  /** Sparks are tiny squares, in keeping with the rest. */
   private drawSparks(ctx: CanvasRenderingContext2D, now: number) {
-    ctx.lineWidth = 1.5
     for (const spark of this.sparks) {
       const life = 1 - (now - spark.bornAt) / spark.lifetime
       ctx.globalAlpha = Math.max(0, life)
-      ctx.strokeStyle = spark.color
-      // Each spark is a short streak pointing where it is going.
-      ctx.beginPath()
-      ctx.moveTo(spark.x, spark.y)
-      ctx.lineTo(spark.x - spark.velocityX * 0.03, spark.y - spark.velocityY * 0.03)
-      ctx.stroke()
+      ctx.fillStyle = spark.color
+      ctx.fillRect(Math.round(spark.x), Math.round(spark.y), spark.size, spark.size)
     }
     ctx.globalAlpha = 1
   }

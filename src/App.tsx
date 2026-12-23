@@ -20,6 +20,7 @@ import {
   loadHandTracker,
   pinchAmount,
   pinchPoint,
+  type HandSide,
   type Point,
 } from '@/lib/hands'
 import { drawSkeleton } from '@/lib/skeleton'
@@ -103,6 +104,7 @@ export default function App() {
 
     const harp = new Harp()
     let hands: Point[][] = []
+    let handSides: HandSide[] = []
     let lastVideoTime = -1
     let lastTick = performance.now()
 
@@ -217,6 +219,7 @@ export default function App() {
         hand.map((point) => ({ x: fit.x + (1 - point.x) * fit.width, y: fit.y + point.y * fit.height })),
       )
       const sides = hands.map((_, i) => handSide(result.handedness[i]?.[0]?.categoryName))
+      handSides = sides
 
       breakOnFists(now)
       stretchString(now)
@@ -247,8 +250,8 @@ export default function App() {
 
       const ctx = prepareCanvas(canvas)
       drawVideo(ctx, video, fitVideo(video, canvas.clientWidth, canvas.clientHeight))
-      drawSkeleton(ctx, hands)
       harp.draw(ctx, now, stringBeingDrawn)
+      drawSkeleton(ctx, hands, handSides)
     }
     animationFrame = requestAnimationFrame(tick)
 
