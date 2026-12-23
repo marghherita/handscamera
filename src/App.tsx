@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { inquadra, Pittore } from '@/lib/disegno'
 import { caricaMani, cornice as trovaCornice, pizzico, qualeMano, type Cornice, type Punto } from '@/lib/mani'
+import { disegnaScheletro } from '@/lib/scheletro'
 import { COLORI, SFONDI } from '@/lib/varianti'
 
 export default function App() {
@@ -11,6 +12,7 @@ export default function App() {
 
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const scheletro = useRef<HTMLCanvasElement>(null)
   const etichetta = useRef<HTMLDivElement>(null)
   // servono anche dentro al ciclo di disegno, che non si riavvia a ogni cambio
   const sfondoOra = useRef(0)
@@ -82,6 +84,7 @@ export default function App() {
     let liscia: Cornice | null = null // la cornice "ammorbidita", per non tremare
     let apertura = 0
     let ultimoTempo = -1
+    let ultimeMani: Punto[][] = []
     // per ogni mano: da quando è chiuso il pizzico (null = dita aperte)
     const pizzicoDa: Record<'destra' | 'sinistra', number | null> = { destra: null, sinistra: null }
 
@@ -100,6 +103,7 @@ export default function App() {
           // da coordinate del video (0..1) a pixel dello schermo, specchiando
           mano.map((p) => ({ x: q.x + (1 - p.x) * q.larghezza, y: q.y + p.y * q.altezza })),
         )
+        ultimeMani = trovate
 
         // 2. pizzico (pollice + indice), un tocco veloce:
         //    mano destra = cambia colore delle lettere
@@ -141,6 +145,9 @@ export default function App() {
       pittore.sfondo(v)
       if (liscia) pittore.cornice(liscia, apertura, sfondoOra.current, coloreOra.current)
 
+      // lo scheletro delle mani, sopra a tutto
+      if (scheletro.current) disegnaScheletro(scheletro.current, ultimeMani)
+
       // 5. l'etichetta segue l'angolo in alto a sinistra della cornice
       const e = etichetta.current
       if (e && liscia) {
@@ -164,6 +171,7 @@ export default function App() {
     <main className="relative h-full w-full overflow-hidden select-none">
       <video ref={video} playsInline muted className="hidden" />
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+      <canvas ref={scheletro} className="pointer-events-none absolute inset-0 h-full w-full" />
 
       <div
         ref={etichetta}

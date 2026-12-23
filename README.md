@@ -26,6 +26,9 @@ riconoscimento delle mani viene scaricato dalla rete.
 
 Il cambio avviene quando riapri le dita.
 
+Sulle mani si vede lo scheletro del tracciamento: i 21 punti di ogni mano
+uniti da linee bianche.
+
 ## Come funziona
 
 1. **La webcam** — il browser dà un video (`src/App.tsx`).
@@ -47,3 +50,4 @@ Il cambio avviene quando riapri le dita.
 | sfondi e colori                       | `src/lib/shader.ts`   |
 | destra e sinistra scambiate           | `src/lib/mani.ts`     |
 | sensibilità del pizzico (0.25 / 0.4)  | `src/App.tsx`         |
+| aspetto dello scheletro delle mani    | `src/lib/scheletro.ts`|
