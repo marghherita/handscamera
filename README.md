@@ -29,6 +29,9 @@ mani viene scaricato dalla rete.
   su un tavolo. Dentro continui a muoverti dal vivo. Ogni foglio prende
   l'effetto attivo in quel momento e una di quattro impaginazioni, a turno.
   Ne restano al massimo sei: il settimo fa sparire il più vecchio.
+- **Scatto**: tocca il medio col pollice (una mano qualsiasi). Scatta subito
+  una foto di quello che c'è in cornice, o di tutta l'inquadratura se la
+  cornice non c'è, e la scarica in PNG.
 - **Striscia**: premi S. Parte il conto 3, 2, 1 e vengono scattate tre foto di
   quello che tieni in cornice, a due secondi l'una dall'altra. Senza cornice
   viene stampata tutta l'inquadratura. La striscia si scarica da sola in PNG.
@@ -63,7 +66,7 @@ deforma insieme alle mani.
 | i caratteri usati                 | `src/lib/glifi.ts`       |
 | colori e aspetto degli effetti    | `src/lib/shader.ts`      |
 | quali dita fanno la cornice       | `src/lib/mani.ts`        |
-| sensibilità del pizzico           | `src/App.tsx` (0.25/0.4) |
+| sensibilità di pizzico e scatto   | `src/lib/mani.ts` (0.25) |
 | colori della pagina iniziale      | `src/index.css`          |
 | aspetto della striscia di foto    | `src/lib/striscia.ts`    |
 | testi e impaginazione dei fogli   | `src/lib/poster.ts`      |

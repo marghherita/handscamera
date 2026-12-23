@@ -16,6 +16,7 @@ const MODELLO =
 const POLSO = 0
 const POLLICE = 4
 const INDICE = 8
+const MEDIO = 12
 const NOCCA_MEDIO = 9
 
 export async function caricaMani(): Promise<HandLandmarker> {
@@ -56,4 +57,20 @@ export function cornice(mani: Punto[][]): Cornice | null {
  */
 export function pizzico(mano: Punto[]): number {
   return distanza(mano[POLLICE], mano[INDICE]) / distanza(mano[POLSO], mano[NOCCA_MEDIO])
+}
+
+/** Come pizzico(), ma tra pollice e medio: è il gesto dello scatto. */
+export function pizzicoMedio(mano: Punto[]): number {
+  return distanza(mano[POLLICE], mano[MEDIO]) / distanza(mano[POLSO], mano[NOCCA_MEDIO])
+}
+
+/**
+ * Quale dito sta toccando il pollice? Quando il pollice tocca il medio anche
+ * l'indice è lì vicino, quindi vince il dito più vicino al pollice.
+ */
+export function tocco(mano: Punto[]): 'indice' | 'medio' | null {
+  const i = pizzico(mano)
+  const m = pizzicoMedio(mano)
+  if (Math.min(i, m) > 0.25) return null
+  return m < i ? 'medio' : 'indice'
 }

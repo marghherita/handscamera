@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { inquadra, Pittore } from '@/lib/disegno'
 import { EFFETTI } from '@/lib/effetti'
-import { caricaMani, cornice as trovaCornice, pizzico, type Cornice, type Punto } from '@/lib/mani'
+import {
+  caricaMani,
+  cornice as trovaCornice,
+  pizzico,
+  pizzicoMedio,
+  tocco,
+  type Cornice,
+  type Punto,
+} from '@/lib/mani'
 import { creaPoster } from '@/lib/poster'
 import { componi, scarica } from '@/lib/striscia'
 
@@ -113,6 +121,8 @@ export default function App() {
     // pizzico: quando è iniziato, e se nel frattempo è diventato doppio
     let pizzicoDa: number | null = null
     let eraDoppio = false
+    let eraMedio = false // il pollice ha toccato il medio: è uno scatto, non un cambio effetto
+    let scattoChiesto = false
 
     // fogli staccati, e il riquadro che si sta disegnando adesso con le due mani
     const fogli: Foglio[] = []
@@ -168,13 +178,22 @@ export default function App() {
           )
 
         // 2. pizzico
-        //    - tocco veloce con una mano: cambia effetto (scatta quando riapri le dita)
-        //    - tutte e due le mani chiuse: stai disegnando un riquadro
-        const chiuse = trovate.filter((m) => pizzico(m) < 0.25)
-        const tutteAperte = trovate.every((m) => pizzico(m) > 0.4)
-        if (chiuse.length > 0 && pizzicoDa === null) {
+        //    - pollice + indice, tocco veloce con una mano: cambia effetto
+        //      (succede quando riapri le dita)
+        //    - pollice + indice con tutte e due le mani: stai disegnando un riquadro
+        //    - pollice + medio: scatta una foto, subito
+        const tocchi = trovate.map(tocco)
+        const chiuse = trovate.filter((_, i) => tocchi[i] === 'indice')
+        const colMedio = tocchi.includes('medio')
+        const tutteAperte = trovate.every((m) => pizzico(m) > 0.4 && pizzicoMedio(m) > 0.4)
+        if ((chiuse.length > 0 || colMedio) && pizzicoDa === null) {
           pizzicoDa = ora
           eraDoppio = false
+          eraMedio = false
+        }
+        if (colMedio && !eraMedio) {
+          eraMedio = true
+          scattoChiesto = true
         }
         if (chiuse.length >= 2) {
           eraDoppio = true
@@ -193,7 +212,7 @@ export default function App() {
           ]
         }
         if (tutteAperte && pizzicoDa !== null) {
-          if (!eraDoppio && ora - pizzicoDa < 700 && !foto) prossimo()
+          if (!eraDoppio && !eraMedio && ora - pizzicoDa < 700 && !foto) prossimo()
           pizzicoDa = null
         }
 
@@ -231,6 +250,18 @@ export default function App() {
         for (let i = 0; i < quanti; i++) {
           const f = fogli.pop()
           if (f) pittore.togliSopra(f.sopra)
+        }
+      }
+
+      // scatto singolo (pollice + medio): fotografa la cornice se è aperta,
+      // sennò tutta l'inquadratura, e scarica subito la foto
+      if (scattoChiesto) {
+        scattoChiesto = false
+        if (!foto) {
+          const stampa = componi([pittore.scatta(v, apertura > 0.5 ? liscia : null, effettoOra.current)])
+          scarica(stampa)
+          setLampo((n) => n + 1)
+          setStriscia(stampa.toDataURL('image/png'))
         }
       }
 
@@ -324,7 +355,7 @@ export default function App() {
           {striscia && (
             <img
               src={striscia}
-              alt="La striscia con le tre foto appena scattate"
+              alt="La foto o la striscia appena scattata"
               onClick={() => setStriscia(null)}
               className="striscia absolute top-1/2 right-[4vw] max-h-[88vh] w-auto cursor-pointer shadow-2xl"
             />
@@ -361,8 +392,8 @@ export default function App() {
                 Pizzica con tutte e due le mani e allargale: disegni un riquadro. Apri le dita e resta lì.
               </li>
               <li>
-                <b className="block text-xs tracking-widest uppercase">striscia</b>
-                Premi S: 3, 2, 1 e partono tre foto di quello che tieni in cornice.
+                <b className="block text-xs tracking-widest uppercase">scatto</b>
+                Tocca il medio col pollice: una foto subito. Con S parte la striscia da tre.
               </li>
               <li>
                 <b className="block text-xs tracking-widest uppercase">tastiera</b>
