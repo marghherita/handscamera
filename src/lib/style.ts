@@ -35,6 +35,20 @@ export function drawSquare(
   }
 }
 
+/** A small solid tag with dark text, centered on a point: used to flag the string to play next. */
+export function drawTag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
+  ctx.font = LABEL_FONT
+  const width = Math.ceil(ctx.measureText(text).width) + 10
+  const left = Math.round(x - width / 2)
+  const top = Math.round(y - 8)
+  ctx.fillStyle = color
+  ctx.fillRect(left, top, width, 16)
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  ctx.fillStyle = BLACK
+  ctx.fillText(text, left + width / 2, top + 8.5)
+}
+
 /** A tiny label next to a point. */
 export function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = WHITE) {
   ctx.font = LABEL_FONT

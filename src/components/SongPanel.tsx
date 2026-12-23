@@ -68,8 +68,8 @@ export function SongPanel({ text, song, missing, onTextChange, onAddStrings, onR
       </div>
 
       <p className="text-[11px] leading-relaxed text-paper/50">
-        &quot;Set up the strings&quot; replaces what is on screen with one string per note. You can
-        also stretch them by hand: with a song loaded, a new string always lands on one of its notes.
+        &quot;Set up the strings&quot; replaces what is on screen with one string per note and closes
+        this panel. You can also stretch them by hand: with a song loaded, a new string always lands on one of its notes.
       </p>
     </aside>
   )

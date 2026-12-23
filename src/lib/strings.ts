@@ -4,7 +4,7 @@
 import { BREAK_FADE_MS, BREAK_STRUM_MS, MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
 import type { Point } from './hands'
 import { frequencyToMidi, midiToFrequency, midiToName } from './song'
-import { BLACK, CYAN, drawLabel, drawSquare, RED, WHITE, withAlpha } from './style'
+import { BLACK, CYAN, drawLabel, drawSquare, drawTag, RED, WHITE, withAlpha } from './style'
 
 export type HarpString = {
   start: Point
@@ -328,6 +328,12 @@ export class Harp {
       start.y + alongY * 10 + normalY * side * 12,
       ringing || isNext ? CYAN : WHITE,
     )
+
+    // The string the guide is waiting for carries a tag, so it cannot be missed.
+    if (isNext) {
+      const upper = start.y <= end.y ? start : end
+      drawTag(ctx, `NEXT  ${midiToName(string.midi)}`, upper.x, upper.y - 22 - 3 * pulse, CYAN)
+    }
 
     if (!string.pluck || sincePluck === Infinity) return
 

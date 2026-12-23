@@ -365,7 +365,11 @@ export default function App() {
             song={song}
             missing={missing}
             onTextChange={setSongText}
-            onAddStrings={() => (pendingCommand.current = 'layout')}
+            onAddStrings={() => {
+              pendingCommand.current = 'layout'
+              // The panel would cover the strings on the right, so it gets out of the way.
+              setPanelOpen(false)
+            }}
             onRestart={() => goToNote(0)}
             onClose={() => setPanelOpen(false)}
           />
