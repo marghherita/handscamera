@@ -22,7 +22,7 @@ make sound before that. The first run needs internet for the hand tracking model
   hands apart. The string runs between the two pinches.
 - **Leave it in the air**: open your fingers. The string stays where it was.
 - **Pluck**: pass any fingertip through a string. Faster = louder, and it
-  throws more sparks.
+  throws more sparks. One sweep of a hand plays the string once.
 - **Keyboard**: Z removes the last string, X removes them all.
 
 Up to 12 strings stay on screen; a thirteenth replaces the oldest.
@@ -38,9 +38,13 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
    plucked at that spot (`crossingPosition` in `src/lib/strings.ts`).
 4. **Vibration** — the plucked string is drawn as a sum of a few standing
    waves that fade out; where you pluck decides which overtones are strong.
-5. **Sound** — each note is synthesized with the Karplus-Strong method: a
-   burst of noise one vibration long, replayed while being smoothed, which is
-   how a real string loses its brightness (`src/lib/audio.ts`).
+5. **Sound** — each note is built by adding up pure tones: the note itself
+   plus a stack of quieter overtones that fade faster the higher they are, so
+   a pluck starts bright and ends round. No noise is involved, which keeps it
+   soft (`src/lib/audio.ts`).
+6. **Tuning** — a string's length picks a rough pitch, which is then snapped
+   to the nearest note of a pentatonic scale (C D E G A). Any mix of those
+   notes sounds pleasant, so the harp cannot play a wrong chord.
 
 ## Project layout
 
@@ -50,7 +54,7 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 | `src/lib/config.ts`   | Every number worth tweaking                         |
 | `src/lib/hands.ts`    | MediaPipe loading, pinches, fingertips              |
 | `src/lib/strings.ts`  | Strings: crossing test, vibration, sparks, drawing  |
-| `src/lib/audio.ts`    | The plucked-string synthesizer and its echo         |
+| `src/lib/audio.ts`    | The harp-tone synthesizer and its echo              |
 | `src/lib/video.ts`    | Mirrored, dimmed webcam on the canvas               |
 | `src/lib/skeleton.ts` | The hand skeleton overlay                           |
 
@@ -61,6 +65,8 @@ Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 | which lengths give which notes    | `PITCH_CONSTANT` in `src/lib/config.ts`        |
 | loudness                          | `MASTER_VOLUME` in `src/lib/config.ts`         |
 | how dark the webcam is            | `VIDEO_DIM` in `src/lib/config.ts`             |
-| how long notes ring               | `DAMPING`, `RING_SECONDS` in `src/lib/audio.ts`|
+| how long notes ring               | `RING_SECONDS` in `src/lib/audio.ts`           |
+| how bright or round the tone is   | `ROLLOFF`, `OVERTONES` in `src/lib/audio.ts`   |
+| which notes are allowed           | `SCALE` in `src/lib/config.ts`                 |
 | string colors and glow            | `src/lib/strings.ts`                           |
 | how easily a finger plucks        | `MIN_PLUCK_MOVE` in `src/lib/config.ts`        |

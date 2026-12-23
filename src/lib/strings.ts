@@ -1,7 +1,7 @@
 // The strings of the air harp: how they are made, how they vibrate when
 // plucked, the sparks they throw, and how they are drawn.
 
-import { MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT } from './config'
+import { MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
 import type { Point } from './hands'
 
 export type HarpString = {
@@ -37,8 +37,32 @@ const PULSE_TRAVEL = 0.28
 /** Points used to draw one string. More = smoother curve. */
 const SEGMENTS = 48
 
+/** Frequency of middle C, the reference the scale is built on. */
+const MIDDLE_C = 261.63
+
+/** Moves a frequency to the nearest note of the scale, in any octave. */
+export function snapToScale(frequency: number) {
+  const semitones = 12 * Math.log2(frequency / MIDDLE_C)
+  let nearest = 0
+  let smallestGap = Infinity
+  // Look at the notes of the scale in the octave below, the same and the one above.
+  for (let octave = Math.floor(semitones / 12) - 1; octave <= Math.floor(semitones / 12) + 1; octave++) {
+    for (const step of SCALE) {
+      const candidate = octave * 12 + step
+      const gap = Math.abs(candidate - semitones)
+      if (gap < smallestGap) {
+        smallestGap = gap
+        nearest = candidate
+      }
+    }
+  }
+  return MIDDLE_C * 2 ** (nearest / 12)
+}
+
+/** Longer strings play lower notes; the result always lands on the scale. */
 export function frequencyForLength(length: number) {
-  return Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, PITCH_CONSTANT / length))
+  const raw = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, PITCH_CONSTANT / length))
+  return snapToScale(raw)
 }
 
 /** Low notes glow warm amber, high notes cool blue. */

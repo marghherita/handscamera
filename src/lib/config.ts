@@ -13,20 +13,34 @@ export const MIN_STRING_LENGTH = 70
 export const MAX_STRINGS = 12
 /** A new string cannot be plucked for this long, so letting go of it does not play it. */
 export const NEW_STRING_QUIET_MS = 400
-/** Minimum time between two plucks of the same string. */
-export const PLUCK_COOLDOWN_MS = 120
+/** Minimum time between two plucks of the same string, whoever plucks it. */
+export const PLUCK_COOLDOWN_MS = 150
+/**
+ * After a hand plucks a string, that same hand cannot pluck it again for this
+ * long. One sweep of the hand drags five fingertips across the string: without
+ * this it would fire a burst of five notes instead of one.
+ */
+export const SAME_HAND_LOCKOUT_MS = 650
 /** A fingertip must move at least this far (CSS pixels) in one video frame to pluck. */
 export const MIN_PLUCK_MOVE = 3
 
 /**
- * Pitch: frequency (Hz) = PITCH_CONSTANT / string length (CSS pixels).
- * With 70400, an 80 px string plays 880 Hz (A5) and an 800 px string 88 Hz (low F).
+ * Pitch: frequency (Hz) = PITCH_CONSTANT / string length (CSS pixels), then
+ * snapped to the nearest note of SCALE. With 70400, an 80 px string is near
+ * 880 Hz (A5) and a 640 px string near 110 Hz (A2).
  */
 export const PITCH_CONSTANT = 70400
-export const MIN_FREQUENCY = 60
-export const MAX_FREQUENCY = 1400
+export const MIN_FREQUENCY = 110
+export const MAX_FREQUENCY = 1047
+
+/**
+ * The notes strings are allowed to play, as semitones above C. This is the
+ * major pentatonic scale (C D E G A): any combination of its notes sounds
+ * pleasant together, so the harp cannot play a wrong chord.
+ */
+export const SCALE = [0, 2, 4, 7, 9]
 
 /** Overall loudness, 0 to 1. */
-export const MASTER_VOLUME = 0.6
+export const MASTER_VOLUME = 0.4
 /** How much the webcam image is darkened so the strings stand out, 0 to 1. */
 export const VIDEO_DIM = 0.35

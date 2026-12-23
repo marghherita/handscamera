@@ -9,6 +9,7 @@ import {
   PINCH_OPEN,
   PLUCK_COOLDOWN_MS,
   RELEASE_GRACE_MS,
+  SAME_HAND_LOCKOUT_MS,
 } from '@/lib/config'
 import { FINGERTIPS, handSide, loadHandTracker, pinchAmount, pinchPoint, type Point } from '@/lib/hands'
 import { drawSkeleton } from '@/lib/skeleton'
@@ -101,6 +102,8 @@ export default function App() {
     // Where each fingertip was on the previous video frame, to see what it crossed.
     const previousTips = new Map<string, Point>()
     const lastPluck = new WeakMap<HarpString, number>()
+    // For each string: when each hand last plucked it (one sweep = one note).
+    const lastPluckByHand = new WeakMap<HarpString, Record<string, number>>()
 
     /** Both hands pinching = a string is stretched between the two pinches. */
     const stretchString = (now: number) => {
@@ -144,10 +147,14 @@ export default function App() {
           for (const string of harp.strings) {
             if (now - string.createdAt < NEW_STRING_QUIET_MS) continue
             if (now - (lastPluck.get(string) ?? 0) < PLUCK_COOLDOWN_MS) continue
+            const byHand = lastPluckByHand.get(string) ?? {}
+            if (now - (byHand[sides[handIndex]] ?? 0) < SAME_HAND_LOCKOUT_MS) continue
             const position = crossingPosition(string, previous, current)
             if (position === null) continue
             const strength = Math.min(1, moved / FULL_STRENGTH_MOVE)
             lastPluck.set(string, now)
+            byHand[sides[handIndex]] = now
+            lastPluckByHand.set(string, byHand)
             harp.pluck(string, position, strength, now)
             const synth = synthRef.current
             if (synth?.isEnabled) {
