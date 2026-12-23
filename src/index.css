@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* I colori del progetto: carta e tre inchiostri, come in una stampa risograph. */
+@theme {
+  --color-carta: #f1ece2;
+  --color-nero: #121214;
+  --color-rosso: #e8402a;
+  --color-blu: #1f3dd6;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-nero);
+  color: var(--color-carta);
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+/* Le tre piccole animazioni della striscia di foto. */
+
+/* il numero del conto alla rovescia: compare grande e si stringe */
+.conto {
+  animation: conto 0.9s ease-out both;
+}
+@keyframes conto {
+  from {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.9);
+    opacity: 0.25;
+  }
+}
+
+/* il flash dello scatto */
+.lampo {
+  animation: lampo 0.45s ease-out both;
+}
+@keyframes lampo {
+  from {
+    opacity: 0.95;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* la striscia esce dall'alto, come da una stampante */
+.striscia {
+  animation: striscia 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes striscia {
+  from {
+    transform: translateY(-160%) rotate(0deg);
+  }
+  to {
+    transform: translateY(-50%) rotate(2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conto,
+  .lampo {
+    animation-duration: 0.01s;
+  }
+  .striscia {
+    animation: none;
+    transform: translateY(-50%);
+  }
+}
