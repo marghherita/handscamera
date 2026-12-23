@@ -1,99 +1,60 @@
 import { useEffect, useRef, useState } from 'react'
+import { StringSynth } from '@/lib/audio'
 import {
-  BACKGROUNDS,
-  FRAME_FADE,
-  FRAME_SMOOTHING,
-  LETTER_COLORS,
-  MELT_DURATION_MS,
-  MELT_TYPES,
+  MAX_STRINGS,
+  MIN_PLUCK_MOVE,
+  MIN_STRING_LENGTH,
+  NEW_STRING_QUIET_MS,
   PINCH_CLOSED,
   PINCH_OPEN,
-  TAP_MAX_MS,
+  PLUCK_COOLDOWN_MS,
+  RELEASE_GRACE_MS,
 } from '@/lib/config'
-import {
-  frameFromHands,
-  handSide,
-  loadHandTracker,
-  pinchAmount,
-  type HandSide,
-  type Point,
-  type Quad,
-} from '@/lib/hands'
-import { fitVideo, Renderer } from '@/lib/renderer'
+import { FINGERTIPS, handSide, loadHandTracker, pinchAmount, pinchPoint, type Point } from '@/lib/hands'
 import { drawSkeleton } from '@/lib/skeleton'
+import { createString, crossingPosition, Harp, type HarpString } from '@/lib/strings'
+import { drawVideo, fitVideo, prepareCanvas } from '@/lib/video'
 
-/** Starts slowly, speeds up, slows down at the end. */
-const easeInOut = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
-
-/** Moves each corner part of the way toward its target, so the frame does not jitter. */
-const smoothQuad = (from: Quad, to: Quad) =>
-  to.map((target, i) => ({
-    x: from[i].x + (target.x - from[i].x) * FRAME_SMOOTHING,
-    y: from[i].y + (target.y - from[i].y) * FRAME_SMOOTHING,
-  })) as Quad
+/** A fingertip moving this many pixels in one video frame counts as a full-strength pluck. */
+const FULL_STRENGTH_MOVE = 70
 
 export default function App() {
   const [error, setError] = useState('')
-  const [background, setBackground] = useState(0)
-  const [letterColor, setLetterColor] = useState(0)
-  const [activeMelt, setActiveMelt] = useState<number | null>(null)
-  const [hasSeenFrame, setHasSeenFrame] = useState(false)
+  const [soundOn, setSoundOn] = useState(false)
+  const [stringCount, setStringCount] = useState(0)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const skeletonRef = useRef<HTMLCanvasElement>(null)
-  const labelRef = useRef<HTMLDivElement>(null)
+  // Requests from the keyboard, picked up by the render loop.
+  const pendingCommand = useRef<'undo' | 'clear' | null>(null)
+  const synthRef = useRef<StringSynth | null>(null)
 
-  // Mirrors of the state above, readable from the render loop (which never restarts).
-  const backgroundRef = useRef(0)
-  const letterColorRef = useRef(0)
-  const meltTypeRef = useRef(-1)
-  const meltStartRef = useRef<number | null>(null)
-
-  const nextBackground = () => {
-    backgroundRef.current = (backgroundRef.current + 1) % BACKGROUNDS.length
-    setBackground(backgroundRef.current)
-  }
-  const nextLetterColor = () => {
-    letterColorRef.current = (letterColorRef.current + 1) % LETTER_COLORS.length
-    setLetterColor(letterColorRef.current)
-  }
-  /** Left hand: each tap changes the letter color; after the last color the background changes too. */
-  const nextLook = () => {
-    if (letterColorRef.current === LETTER_COLORS.length - 1) nextBackground()
-    nextLetterColor()
-  }
-  /**
-   * Right hand: melts an intact frame (a different way each time, in rotation)
-   * or restores a melted one. Passing a type always starts that melt.
-   */
-  const toggleMelt = (type?: number) => {
-    if (meltStartRef.current !== null && type === undefined) {
-      meltStartRef.current = null
-      setActiveMelt(null)
-      return
-    }
-    meltTypeRef.current = type ?? (meltTypeRef.current + 1) % MELT_TYPES.length
-    meltStartRef.current = performance.now()
-    setActiveMelt(meltTypeRef.current)
-  }
-
-  // Keyboard, for trying things without gestures:
-  // B = next background, C = next color, M = melt / restore, 1-4 = a specific melt.
+  // Browsers only allow sound after a click or key press.
+  // Keyboard: Z removes the last string, X removes them all.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase()
-      if (key === 'b') nextBackground()
-      if (key === 'c') nextLetterColor()
-      if (key === 'm') toggleMelt()
-      const digit = Number(key)
-      if (digit >= 1 && digit <= MELT_TYPES.length) toggleMelt(digit - 1)
+    const synth = new StringSynth()
+    synthRef.current = synth
+    const enableSound = () => {
+      synth.enable()
+      setSoundOn(true)
     }
+    const onKeyDown = (event: KeyboardEvent) => {
+      enableSound()
+      const key = event.key.toLowerCase()
+      if (key === 'z') pendingCommand.current = 'undo'
+      if (key === 'x') pendingCommand.current = 'clear'
+    }
+    window.addEventListener('pointerdown', enableSound)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', enableSound)
+      window.removeEventListener('keydown', onKeyDown)
+      synth.close()
+      synthRef.current = null
+    }
   }, [])
 
-  // Everything starts on its own: webcam, hand tracking, render loop.
+  // Everything else starts on its own: webcam, hand tracking, render loop.
   useEffect(() => {
     const video = videoRef.current!
     const canvas = canvasRef.current!
@@ -104,14 +65,6 @@ export default function App() {
 
     const fail = (reason: unknown) => {
       if (running) setError(reason instanceof Error ? reason.message : String(reason))
-    }
-
-    let renderer: Renderer
-    try {
-      renderer = new Renderer(canvas)
-    } catch (reason) {
-      fail(reason)
-      return
     }
 
     navigator.mediaDevices
@@ -137,30 +90,78 @@ export default function App() {
       })
       .catch(fail)
 
-    let frame: Quad | null = null // the smoothed frame
-    let frameOpacity = 0
+    const harp = new Harp()
     let hands: Point[][] = []
     let lastVideoTime = -1
-    let meltProgress = 0 // 0 (intact) to 1 (fully melted), linear
-    // For each hand: when its pinch closed (null = fingers apart).
-    const pinchStart: Record<HandSide, number | null> = { left: null, right: null }
+    let lastTick = performance.now()
 
-    /** A quick pinch-and-release is a tap: right hand melts, left hand changes the look. */
-    const handlePinch = (hand: Point[], side: HandSide, now: number) => {
-      const amount = pinchAmount(hand)
-      const startedAt = pinchStart[side]
-      if (amount < PINCH_CLOSED && startedAt === null) {
-        pinchStart[side] = now
-      } else if (amount > PINCH_OPEN && startedAt !== null) {
-        if (now - startedAt < TAP_MAX_MS) {
-          if (side === 'right') toggleMelt()
-          else nextLook()
-        }
-        pinchStart[side] = null
+    // The string currently stretched between two pinches, not yet let go.
+    let stringBeingDrawn: HarpString | null = null
+    let lastTwoHandPinch = 0
+    // Where each fingertip was on the previous video frame, to see what it crossed.
+    const previousTips = new Map<string, Point>()
+    const lastPluck = new WeakMap<HarpString, number>()
+
+    /** Both hands pinching = a string is stretched between the two pinches. */
+    const stretchString = (now: number) => {
+      // Once a string is being drawn, the pinch may loosen a little without breaking it.
+      const limit = stringBeingDrawn ? PINCH_OPEN : PINCH_CLOSED
+      const pinching = hands.length === 2 && hands.every((hand) => pinchAmount(hand) < limit)
+      if (pinching) {
+        stringBeingDrawn = createString(pinchPoint(hands[0]), pinchPoint(hands[1]), now)
+        lastTwoHandPinch = now
       }
     }
 
-    /** Asks MediaPipe where the hands are and updates pinches and frame. */
+    /** When the fingers open, the string stays where it is. */
+    const releaseString = (now: number) => {
+      if (!stringBeingDrawn || now - lastTwoHandPinch <= RELEASE_GRACE_MS) return
+      if (stringBeingDrawn.length >= MIN_STRING_LENGTH) {
+        stringBeingDrawn.createdAt = now
+        harp.strings.push(stringBeingDrawn)
+        if (harp.strings.length > MAX_STRINGS) harp.strings.shift()
+        setStringCount(harp.strings.length)
+      }
+      stringBeingDrawn = null
+    }
+
+    /** Any fingertip that crosses a string plucks it; faster movement = louder. */
+    const pluckStrings = (sides: string[], now: number) => {
+      const seen = new Set<string>()
+      hands.forEach((hand, handIndex) => {
+        // Hands busy stretching a new string do not pluck.
+        const busy = stringBeingDrawn !== null
+        for (const tip of FINGERTIPS) {
+          const key = `${sides[handIndex]}-${tip}`
+          seen.add(key)
+          const current = hand[tip]
+          const previous = previousTips.get(key)
+          previousTips.set(key, current)
+          if (!previous || busy) continue
+          const moved = Math.hypot(current.x - previous.x, current.y - previous.y)
+          if (moved < MIN_PLUCK_MOVE) continue
+
+          for (const string of harp.strings) {
+            if (now - string.createdAt < NEW_STRING_QUIET_MS) continue
+            if (now - (lastPluck.get(string) ?? 0) < PLUCK_COOLDOWN_MS) continue
+            const position = crossingPosition(string, previous, current)
+            if (position === null) continue
+            const strength = Math.min(1, moved / FULL_STRENGTH_MOVE)
+            lastPluck.set(string, now)
+            harp.pluck(string, position, strength, now)
+            const synth = synthRef.current
+            if (synth?.isEnabled) {
+              string.note ??= synth.createNote(string.frequency)
+              synth.play(string.note, strength)
+            }
+          }
+        }
+      })
+      // Forget fingertips of hands that left the picture, so they cannot "jump" across strings.
+      for (const key of previousTips.keys()) if (!seen.has(key)) previousTips.delete(key)
+    }
+
+    /** Asks MediaPipe where the hands are and updates strings and plucks. */
     const trackHands = (now: number) => {
       if (!tracker || video.currentTime === lastVideoTime) return
       lastVideoTime = video.currentTime
@@ -170,34 +171,19 @@ export default function App() {
       hands = result.landmarks.map((hand) =>
         hand.map((point) => ({ x: fit.x + (1 - point.x) * fit.width, y: fit.y + point.y * fit.height })),
       )
+      const sides = hands.map((_, i) => handSide(result.handedness[i]?.[0]?.categoryName))
 
-      hands.forEach((hand, i) => handlePinch(hand, handSide(result.handedness[i]?.[0]?.categoryName), now))
-
-      const target = frameFromHands(hands)
-      if (target) {
-        frame = frame ? smoothQuad(frame, target) : target
-        setHasSeenFrame(true)
-      }
-      frameOpacity += ((target ? 1 : 0) - frameOpacity) * FRAME_FADE
+      stretchString(now)
+      pluckStrings(sides, now)
     }
 
-    /** The melt runs to the end on its own and stays there; when cancelled it rewinds quickly. */
-    const updateMelt = (now: number) => {
-      if (meltStartRef.current !== null) {
-        meltProgress = Math.min(1, (now - meltStartRef.current) / MELT_DURATION_MS)
-      } else {
-        meltProgress = meltProgress < 0.005 ? 0 : meltProgress * 0.9
-      }
-    }
-
-    /** The label follows the frame's top-left corner. */
-    const placeLabel = () => {
-      const label = labelRef.current
-      if (!label || !frame) return
-      const [topLeft, topRight] = frame
-      const angle = Math.atan2(topRight.y - topLeft.y, topRight.x - topLeft.x)
-      label.style.opacity = String(frameOpacity)
-      label.style.transform = `translate(${topLeft.x}px, ${topLeft.y}px) rotate(${angle}rad) translateY(-140%)`
+    const runCommand = () => {
+      const command = pendingCommand.current
+      if (!command) return
+      pendingCommand.current = null
+      if (command === 'undo') harp.strings.pop()
+      else harp.strings.length = 0
+      setStringCount(harp.strings.length)
     }
 
     const tick = () => {
@@ -205,24 +191,18 @@ export default function App() {
       animationFrame = requestAnimationFrame(tick)
       if (video.readyState < 2) return
       const now = performance.now()
+      const deltaSeconds = Math.min(0.05, (now - lastTick) / 1000)
+      lastTick = now
 
       trackHands(now)
-      updateMelt(now)
+      releaseString(now)
+      runCommand()
+      harp.update(now, deltaSeconds)
 
-      renderer.drawVideo(video)
-      if (frame) {
-        renderer.drawFrame({
-          quad: frame,
-          opacity: frameOpacity,
-          background: backgroundRef.current,
-          letterColor: letterColorRef.current,
-          melt: easeInOut(meltProgress),
-          meltType: Math.max(0, meltTypeRef.current),
-          time: now / 1000,
-        })
-      }
-      if (skeletonRef.current) drawSkeleton(skeletonRef.current, hands)
-      placeLabel()
+      const ctx = prepareCanvas(canvas)
+      drawVideo(ctx, video, fitVideo(video, canvas.clientWidth, canvas.clientHeight))
+      drawSkeleton(ctx, hands)
+      harp.draw(ctx, now, stringBeingDrawn)
     }
     animationFrame = requestAnimationFrame(tick)
 
@@ -238,19 +218,16 @@ export default function App() {
     <main className="relative h-full w-full overflow-hidden select-none">
       <video ref={videoRef} playsInline muted className="hidden" />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      <canvas ref={skeletonRef} className="pointer-events-none absolute inset-0 h-full w-full" />
 
-      <div
-        ref={labelRef}
-        className="pointer-events-none absolute top-0 left-0 origin-top-left text-xs tracking-widest whitespace-nowrap text-paper uppercase opacity-0 mix-blend-difference"
-      >
-        {BACKGROUNDS[background]} · {LETTER_COLORS[letterColor]}
-        {activeMelt !== null && ` · ${MELT_TYPES[activeMelt]}`}
-      </div>
-
-      {!hasSeenFrame && !error && (
-        <p className="pointer-events-none absolute inset-x-0 bottom-8 text-center text-xs tracking-widest text-paper uppercase mix-blend-difference">
-          bring your hands together: thumbs and index fingers make the frame
+      {!error && (
+        <p className="pointer-events-none absolute inset-x-0 bottom-8 px-6 text-center text-xs tracking-widest text-paper uppercase">
+          {!soundOn
+            ? 'click anywhere to turn the sound on'
+            : stringCount === 0
+              ? 'pinch with both hands, pull apart, then open your fingers to leave a string'
+              : stringCount === 1
+                ? 'now pluck it with a fingertip'
+                : ''}
         </p>
       )}
 

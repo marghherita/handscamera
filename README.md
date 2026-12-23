@@ -1,7 +1,9 @@
-# handscamera
+# handscamera — air harp
 
-A webcam toy: hold your hands like a frame and whatever is in between is
-redrawn with ASCII characters. Then melt it.
+An experiment on the `air-harp` branch: draw strings of light in mid-air with
+your hands, then pluck them. Longer strings play lower notes.
+
+(The ASCII frame and its melts live on `main`.)
 
 ## Run it
 
@@ -10,71 +12,55 @@ npm install
 npm run dev
 ```
 
-Open the address it prints (usually http://localhost:5173). The page asks for
-webcam permission straight away. The first run needs internet: the hand
-tracking model is downloaded from the network.
+Open the address it prints (usually http://localhost:5173) and allow the
+webcam. Click once anywhere to turn the sound on: browsers do not let a page
+make sound before that. The first run needs internet for the hand tracking model.
 
 ## Controls
 
-- **Frame**: bring both hands together. The tips of your thumbs and index
-  fingers are the four corners.
-- **Left hand**, quick thumb + index tap: changes the letter color (white,
-  green, video color). After the last color the background inside the frame
-  changes too (black, dimmed video) and the cycle restarts.
-- **Right hand**, quick thumb + index tap: starts a melt. It runs on its own
-  for about 5 seconds and then stays melted. Another right-hand tap restores
-  the frame; the one after that melts it a different way.
-- **Keyboard**: C next color, B next background, M melt or restore,
-  1 2 3 4 start a specific melt.
+- **Stretch a string**: pinch thumb and index on both hands, then pull your
+  hands apart. The string runs between the two pinches.
+- **Leave it in the air**: open your fingers. The string stays where it was.
+- **Pluck**: pass any fingertip through a string. Faster = louder, and it
+  throws more sparks.
+- **Keyboard**: Z removes the last string, X removes them all.
 
-A tap fires when you open your fingers again.
-
-The tracking skeleton is drawn on your hands: 21 points per hand joined by
-white lines.
-
-## The four melts
-
-In all of them the letters leave the grid: they stretch, bend and wobble like
-a liquid. The motion starts slowly, speeds up and eases out.
-
-1. **Drip** — the image runs like thick paint and leaves the border in tongues.
-2. **Wax** — the whole silhouette sags; the bottom border stretches into drops.
-3. **Fall** — letters come loose in waves, stretch as they fall and land at the
-   bottom of the screen, where the image reassembles.
-4. **Puddle** — it melts only inside the frame: the liquid gathers at the
-   bottom, squashed, and a black void is left above it.
+Up to 12 strings stay on screen; a thirteenth replaces the oldest.
 
 ## How it works
 
-1. **Webcam** — the browser provides a video stream (`src/App.tsx`).
-2. **Hands** — MediaPipe looks at every video frame and returns 21 landmarks
-   per hand, plus a left/right label (`src/lib/hands.ts`).
-3. **Frame** — the thumb tip and index tip of each hand are the four corners,
-   smoothed between video frames so they do not jitter.
-4. **Letters** — a shader, a tiny program running on the graphics card, splits
-   the frame into cells; for each cell it checks how bright the webcam is at
-   that spot and stamps a more or less "full" character (`src/lib/shader.ts`).
+1. **Hands** — MediaPipe returns 21 landmarks per hand on every video frame
+   (`src/lib/hands.ts`).
+2. **Strings** — a string is just two points. While both hands pinch it follows
+   them; on release it is stored (`src/App.tsx`).
+3. **Plucking** — on every video frame each fingertip draws a tiny line from
+   where it was to where it is. If that line crosses a string, the string is
+   plucked at that spot (`crossingPosition` in `src/lib/strings.ts`).
+4. **Vibration** — the plucked string is drawn as a sum of a few standing
+   waves that fade out; where you pluck decides which overtones are strong.
+5. **Sound** — each note is synthesized with the Karplus-Strong method: a
+   burst of noise one vibration long, replayed while being smoothed, which is
+   how a real string loses its brightness (`src/lib/audio.ts`).
 
 ## Project layout
 
-| File                  | What it does                                             |
-| --------------------- | -------------------------------------------------------- |
-| `src/App.tsx`         | Webcam, gestures, keyboard and the render loop           |
-| `src/lib/config.ts`   | Every number worth tweaking: density, durations, pinch   |
-| `src/lib/hands.ts`    | MediaPipe loading, frame corners, pinch, left/right      |
-| `src/lib/renderer.ts` | WebGL setup; draws the video, then the ASCII frame       |
-| `src/lib/shader.ts`   | The ASCII effect, backgrounds, colors and the four melts |
-| `src/lib/glyphs.ts`   | The characters used, lightest to heaviest                |
-| `src/lib/skeleton.ts` | The hand skeleton overlay                                |
+| File                  | What it does                                        |
+| --------------------- | --------------------------------------------------- |
+| `src/App.tsx`         | Webcam, gestures, keyboard and the render loop      |
+| `src/lib/config.ts`   | Every number worth tweaking                         |
+| `src/lib/hands.ts`    | MediaPipe loading, pinches, fingertips              |
+| `src/lib/strings.ts`  | Strings: crossing test, vibration, sparks, drawing  |
+| `src/lib/audio.ts`    | The plucked-string synthesizer and its echo         |
+| `src/lib/video.ts`    | Mirrored, dimmed webcam on the canvas               |
+| `src/lib/skeleton.ts` | The hand skeleton overlay                           |
 
 ## Where to change things
 
-| I want to change…              | Where                                         |
-| ------------------------------ | --------------------------------------------- |
-| how dense the letters are      | `CELL_SIZE` in `src/lib/config.ts`            |
-| how long a melt takes          | `MELT_DURATION_MS` in `src/lib/config.ts`     |
-| pinch sensitivity              | `PINCH_CLOSED` / `PINCH_OPEN` in `config.ts`  |
-| the characters used            | `GLYPHS` in `src/lib/glyphs.ts`               |
-| colors, backgrounds, the melts | `src/lib/shader.ts`                           |
-| left and right hands swapped   | `LABELS_ARE_SWAPPED` in `src/lib/hands.ts`    |
-| how the skeleton looks         | constants at the top of `src/lib/skeleton.ts` |
+| I want to change…                 | Where                                          |
+| --------------------------------- | ---------------------------------------------- |
+| which lengths give which notes    | `PITCH_CONSTANT` in `src/lib/config.ts`        |
+| loudness                          | `MASTER_VOLUME` in `src/lib/config.ts`         |
+| how dark the webcam is            | `VIDEO_DIM` in `src/lib/config.ts`             |
+| how long notes ring               | `DAMPING`, `RING_SECONDS` in `src/lib/audio.ts`|
+| string colors and glow            | `src/lib/strings.ts`                           |
+| how easily a finger plucks        | `MIN_PLUCK_MOVE` in `src/lib/config.ts`        |

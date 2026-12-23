@@ -1,5 +1,5 @@
 // Draws the hand "skeleton": the 21 points MediaPipe finds on each hand,
-// joined by thin lines. It lives on a transparent canvas above everything.
+// joined by thin lines.
 
 import { HandLandmarker } from '@mediapipe/tasks-vision'
 import type { Point } from './hands'
@@ -12,18 +12,11 @@ const FINGERTIP_RADIUS = 3.5
 /** Landmarks 4, 8, 12, 16 and 20 are the fingertips. */
 const isFingertip = (index: number) => index > 0 && index % 4 === 0
 
-export function drawSkeleton(canvas: HTMLCanvasElement, hands: Point[][]) {
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
-  const width = Math.round(canvas.clientWidth * pixelRatio)
-  const height = Math.round(canvas.clientHeight * pixelRatio)
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
-  }
-  const ctx = canvas.getContext('2d')!
-  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
-  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight)
-
+/** Draws onto an already prepared context (CSS pixel coordinates). */
+export function drawSkeleton(ctx: CanvasRenderingContext2D, hands: Point[][]) {
+  ctx.save()
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.globalAlpha = 0.75
   ctx.strokeStyle = COLOR
   ctx.fillStyle = COLOR
   ctx.lineWidth = LINE_WIDTH
@@ -44,4 +37,5 @@ export function drawSkeleton(canvas: HTMLCanvasElement, hands: Point[][]) {
       ctx.fill()
     })
   }
+  ctx.restore()
 }

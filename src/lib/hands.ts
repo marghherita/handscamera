@@ -1,11 +1,9 @@
 // Everything about hands: loads MediaPipe and turns its finger points into
-// two simple things: a frame and a pinch.
+// simple things: pinches, pinch positions and fingertips.
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
 
 export type Point = { x: number; y: number }
-/** The four frame corners, in order: top-left, top-right, bottom-right, bottom-left. */
-export type Quad = [Point, Point, Point, Point]
 export type HandSide = 'left' | 'right'
 
 const MEDIAPIPE_VERSION = '1.5.0'
@@ -18,6 +16,9 @@ const WRIST = 0
 const THUMB_TIP = 4
 const INDEX_TIP = 8
 const MIDDLE_KNUCKLE = 9
+
+/** Landmark indices of the five fingertips: thumb, index, middle, ring, little. */
+export const FINGERTIPS = [4, 8, 12, 16, 20]
 
 /**
  * MediaPipe labels hands "Left"/"Right" assuming the image is already mirrored.
@@ -39,31 +40,19 @@ export async function loadHandTracker(): Promise<HandLandmarker> {
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
 /**
- * With two hands visible, the frame corners are the thumb and index tips of
- * each hand. The four points are sorted clockwise around their center,
- * starting from the top-left one.
- */
-export function frameFromHands(hands: Point[][]): Quad | null {
-  if (hands.length < 2) return null
-  const points = [hands[0][THUMB_TIP], hands[0][INDEX_TIP], hands[1][THUMB_TIP], hands[1][INDEX_TIP]]
-  const centerX = (points[0].x + points[1].x + points[2].x + points[3].x) / 4
-  const centerY = (points[0].y + points[1].y + points[2].y + points[3].y) / 4
-  const clockwise = [...points].sort(
-    (a, b) => Math.atan2(a.y - centerY, a.x - centerX) - Math.atan2(b.y - centerY, b.x - centerX),
-  )
-  let first = 0
-  for (let i = 1; i < 4; i++) {
-    if (clockwise[i].x + clockwise[i].y < clockwise[first].x + clockwise[first].y) first = i
-  }
-  return [0, 1, 2, 3].map((i) => clockwise[(first + i) % 4]) as Quad
-}
-
-/**
  * How closed a pinch is: thumb-index distance divided by hand size, so it
  * behaves the same near and far from the camera. Below ~0.25 the fingers touch.
  */
 export function pinchAmount(hand: Point[]): number {
   return distance(hand[THUMB_TIP], hand[INDEX_TIP]) / distance(hand[WRIST], hand[MIDDLE_KNUCKLE])
+}
+
+/** Where a pinch is: halfway between thumb tip and index tip. */
+export function pinchPoint(hand: Point[]): Point {
+  return {
+    x: (hand[THUMB_TIP].x + hand[INDEX_TIP].x) / 2,
+    y: (hand[THUMB_TIP].y + hand[INDEX_TIP].y) / 2,
+  }
 }
 
 /** Translates MediaPipe's handedness label into the user's actual hand. */
