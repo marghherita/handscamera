@@ -52,6 +52,11 @@ export const MAX_FREQUENCY = 1047
  */
 export const SCALE = [0, 2, 4, 7, 9]
 
+/** With a song loaded and focus on, a string that was just played takes this long to fade away. */
+export const FOCUS_FADE_MS = 650
+/** How visible the string after the next one is, as a faint preview. 0 hides it. */
+export const FOCUS_PREVIEW_ALPHA = 0.22
+
 /** Overall loudness, 0 to 1. */
 export const MASTER_VOLUME = 0.4
 /** How much the webcam image is darkened so the strings stand out, 0 to 1. */

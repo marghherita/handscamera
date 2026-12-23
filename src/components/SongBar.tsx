@@ -12,9 +12,11 @@ type SongBarProps = {
   index: number
   /** Notes that have no string yet. */
   missing: number[]
+  /** Whether only the next string is shown. */
+  focus: boolean
 }
 
-export function SongBar({ song, index, missing }: SongBarProps) {
+export function SongBar({ song, index, missing, focus }: SongBarProps) {
   const first = Math.max(0, Math.min(index - WINDOW, song.sequence.length - (WINDOW * 2 + 1)))
   const visible = song.sequence.slice(first, first + WINDOW * 2 + 1)
 
@@ -46,7 +48,7 @@ export function SongBar({ song, index, missing }: SongBarProps) {
         {first + visible.length < song.sequence.length && <li className="px-1 text-paper/40">…</li>}
       </ol>
       <p className="font-mono text-[10px] tracking-widest text-paper/60 uppercase">
-        {index + 1} / {song.sequence.length}
+        {index + 1} / {song.sequence.length} · H {focus ? 'shows all strings' : 'shows only the next string'}
       </p>
     </div>
   )

@@ -40,8 +40,12 @@ order you want to play them, for example `E4 G4 A4 G4 E4 D4`.
 - **Set up the strings** puts one ready-made string per note on screen, side
   by side like a harp: low notes on the left. Or stretch them by hand: with a
   song loaded, a new string always lands on one of its notes.
-- The string to play next turns **cyan and pulses**. Play it and the guide
-  moves on; any other string still sounds but does not advance.
+- **Only the string to play next is on screen**, in cyan with a `NEXT` tag;
+  the others are hidden and cannot be touched by accident. Play it and it rings
+  out and fades while the next one appears. The one after that is shown very
+  faintly, so you can already move your hand toward it.
+- **H** switches to showing all the strings at once (then any string sounds,
+  but only the right one moves the guide on), and back.
 - The strip at the bottom shows the whole sequence and where you are. A note
   with no string yet is shown in red.
 - **R** restarts, **← →** step back and forward.

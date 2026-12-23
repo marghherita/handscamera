@@ -64,6 +64,9 @@ export default function App() {
   const [songIndex, setSongIndex] = useState(0)
   const [stringNotes, setStringNotes] = useState<number[]>([])
   const [panelOpen, setPanelOpen] = useState(false)
+  // Focus: with a song loaded, show and play only the string whose turn it is.
+  const [focus, setFocus] = useState(true)
+  const focusRef = useRef(true)
 
   const song = useMemo(() => parseSong(songText), [songText])
   const hasSong = song.sequence.length > 0
@@ -93,7 +96,8 @@ export default function App() {
 
   // Browsers only allow sound after a click or key press.
   // Keyboard: Z removes the last string, X removes them all (silently),
-  // N opens the notes panel, R restarts the song, arrows step through it.
+  // N opens the notes panel, R restarts the song, arrows step through it,
+  // H switches between showing only the next string and showing them all.
   useEffect(() => {
     const synth = new StringSynth()
     synthRef.current = synth
@@ -110,6 +114,10 @@ export default function App() {
       if (key === 'x') pendingCommand.current = 'clear'
       if (key === 'n') setPanelOpen((open) => !open)
       if (key === 'r') goToNote(0)
+      if (key === 'h') {
+        focusRef.current = !focusRef.current
+        setFocus(focusRef.current)
+      }
       if (key === 'arrowright') goToNote(songIndexRef.current + 1)
       if (key === 'arrowleft') goToNote(songIndexRef.current - 1)
     }
@@ -250,6 +258,8 @@ export default function App() {
           if (moved < MIN_PLUCK_MOVE) continue
 
           for (const string of harp.strings) {
+            // In focus mode the hidden strings cannot be played by accident.
+            if (harp.focus && string.midi !== harp.nextNote) continue
             if (now - string.createdAt < NEW_STRING_QUIET_MS) continue
             if (now - (lastPluck.get(string) ?? 0) < PLUCK_COOLDOWN_MS) continue
             const byHand = lastPluckByHand.get(string) ?? {}
@@ -321,7 +331,10 @@ export default function App() {
       trackHands(now)
       releaseString(now)
       runCommand()
-      harp.nextNote = songRef.current.sequence[songIndexRef.current] ?? null
+      const { sequence } = songRef.current
+      harp.nextNote = sequence[songIndexRef.current] ?? null
+      harp.upcomingNote = sequence.length > 1 ? sequence[(songIndexRef.current + 1) % sequence.length] : null
+      harp.focus = focusRef.current && sequence.length > 0
       harp.update(now, deltaSeconds)
 
       const ctx = prepareCanvas(canvas)
@@ -356,7 +369,7 @@ export default function App() {
         </p>
       )}
 
-      {!error && hasSong && <SongBar song={song} index={songIndex} missing={missing} />}
+      {!error && hasSong && <SongBar song={song} index={songIndex} missing={missing} focus={focus} />}
 
       {!error &&
         (panelOpen ? (

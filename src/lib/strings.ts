@@ -1,7 +1,16 @@
 // The strings of the air harp: how they are made, how they vibrate when
 // plucked, the sparks they throw, and how they are drawn.
 
-import { BREAK_FADE_MS, BREAK_STRUM_MS, MAX_FREQUENCY, MIN_FREQUENCY, PITCH_CONSTANT, SCALE } from './config'
+import {
+  BREAK_FADE_MS,
+  BREAK_STRUM_MS,
+  FOCUS_FADE_MS,
+  FOCUS_PREVIEW_ALPHA,
+  MAX_FREQUENCY,
+  MIN_FREQUENCY,
+  PITCH_CONSTANT,
+  SCALE,
+} from './config'
 import type { Point } from './hands'
 import { frequencyToMidi, midiToFrequency, midiToName } from './song'
 import { BLACK, CYAN, drawLabel, drawSquare, drawTag, RED, WHITE, withAlpha } from './style'
@@ -161,6 +170,13 @@ export class Harp {
   private brokenStrings: HarpString[] = []
   /** The note the guide wants next (MIDI number), or null when no song is loaded. */
   nextNote: number | null = null
+  /** The note after that one, shown as a faint preview in focus mode. */
+  upcomingNote: number | null = null
+  /**
+   * Focus mode: only the string to play next is shown (and can be played).
+   * Otherwise, reaching for the right string would mean brushing all the others.
+   */
+  focus = false
   private sparks: Spark[] = []
 
   /** Starts a vibration and throws sparks from the pluck point. strength: 0 to 1. */
@@ -233,11 +249,24 @@ export class Harp {
       ctx.globalAlpha = 1 - Math.min(1, Math.max(0, (now - string.brokenAt!) / BREAK_FADE_MS))
       this.drawString(ctx, string, now, false)
     }
+    for (const string of this.strings) {
+      ctx.globalAlpha = this.visibility(string, now)
+      if (ctx.globalAlpha > 0) this.drawString(ctx, string, now, false)
+    }
     ctx.globalAlpha = 1
-    for (const string of this.strings) this.drawString(ctx, string, now, false)
     if (stringBeingDrawn) this.drawString(ctx, stringBeingDrawn, now, true)
     this.drawSparks(ctx, now)
     ctx.restore()
+  }
+
+  /** How visible a string is, from 0 to 1. Outside focus mode every string is fully visible. */
+  private visibility(string: HarpString, now: number) {
+    if (!this.focus || string.midi === this.nextNote) return 1
+    // A string that was just played rings out and fades, instead of vanishing at once.
+    const sincePluck = string.pluck ? now - string.pluck.at : Infinity
+    const ringOut = sincePluck >= 0 && sincePluck < FOCUS_FADE_MS ? 1 - sincePluck / FOCUS_FADE_MS : 0
+    const preview = string.midi === this.upcomingNote ? FOCUS_PREVIEW_ALPHA : 0
+    return Math.max(ringOut, preview)
   }
 
   /** The string's shape at a given moment, as a list of points. */
