@@ -9,7 +9,7 @@ export type Effetto = {
 }
 
 export const EFFETTI: Effetto[] = [
-  { nome: 'lettere', cella: [7, 11] },
+  { nome: 'lettere', cella: [5, 8] },
   { nome: 'punti', cella: [11, 11] },
   { nome: 'linee', cella: [9, 9] },
   { nome: 'sovrastampa', cella: [13, 13] },
